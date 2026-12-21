@@ -50,6 +50,18 @@ def main():
         run("--params", "2", "db", path, "delete from t", status=2)
         if run("read", path, "select count(*) as n from t") != b"n\n2\n":
             raise AssertionError("failed command committed")
+        sql = "update t set units=7 where id=2;select units from t"
+        with open("/dev/full", "wb") as target:
+            proc = subprocess.run(
+                ["transfusion", "run", "--", "db", path, sql],
+                stdout=target,
+                stderr=subprocess.PIPE,
+                timeout=15,
+            )
+        if proc.returncode != 1 or b"stdout write failed" not in proc.stderr:
+            raise AssertionError(("stdout error lost", proc))
+        if run("read", path, "select units from t where id=2") != b"units\n7\n":
+            raise AssertionError("post-commit stdout failure changed the outcome")
     print("Verified multi-buffer UTF-8 input, JSON formats, argument binding and rejected writes")
 
 

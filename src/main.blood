@@ -8,7 +8,12 @@ pub fn main() -> u8 {
             if out != "" {
                 if args[0] != "normalize" { out.push("\n") }
                 let bytes = std.text.to_bytes(out)
-                std.sys.Stdio.write_out(bytes.view_of())?
+                try { std.sys.Stdio.write_out(bytes.view_of())? } catch {
+                    std.sys.IoError { kind, .. } => {
+                        std.sys.Stdio.eprintln("stdout write failed ($kind). The command already ran. Check stored changes before retrying.")
+                        return 1
+                    },
+                }
             }
             0u8
         } catch {

@@ -54,7 +54,10 @@ fn publish_snapshot(path: str, data: str, exclusive: bool) needs { std.sys.Fs } 
         std.sys.Fs.write_all(fd, bytes.view_of())?
         std.sys.Fs.sync(fd, .Stable)?
     } catch {
-        e => { let _ = try std.sys.Fs.close(move fd); fail e },
+        std.sys.IoError { kind, .. } => {
+            let _ = try std.sys.Fs.close(move fd)
+            fail std.sys.IoError { kind: kind, path: staged.clone() }
+        },
     }
     std.sys.Fs.close(move fd)?
     if std.sys.Fs.read_text(staged)? != data { fail Invalid { why: "snapshot write failed" } }
@@ -68,7 +71,9 @@ fn publish_snapshot(path: str, data: str, exclusive: bool) needs { std.sys.Fs } 
     } else {
         std.sys.Fs.rename(staged, path)?
     }
-    std.sys.Fs.sync(dir, .Stable)?
+    try { std.sys.Fs.sync(dir, .Stable)? } catch {
+        std.sys.IoError { kind, .. } => fail std.sys.IoError { kind: kind, path: "$path published but directory sync failed" },
+    }
 }
 
 fn read_snapshot(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
