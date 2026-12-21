@@ -19,7 +19,10 @@ fn aggregate_call(mut p: Parser, mut q: Query, op: str, depth: u64) -> u64 fails
 fn check_grouped(q: Query, id: u64) fails { Invalid } {
     let e = q.nodes[id]
     if e.op == "aggregate" { return }
-    if e.op == "column" { fail Invalid { why: "ungrouped column: ${e.name}" } }
+    if e.op == "column" {
+        for key in q.groups { if key.slot == e.slot { return } }
+        fail Invalid { why: "ungrouped column: ${e.name}" }
+    }
     if e.left != NONE { check_grouped(q, e.left)? }
     if e.right != NONE { check_grouped(q, e.right)? }
 }
@@ -48,4 +51,30 @@ fn accumulate(q: Query, row: Row, mut state: Row) fails { Invalid } {
             state.cells[e.slot] = move value
         }
     }
+}
+
+fn grouped(q: Query) -> bool {
+    q.groups.len() > 0 || q.aggregates.len() > 0
+}
+
+struct Buckets {
+    index: Map<str, u64> = Map.new()
+    states: Vec<Row> = []
+}
+
+fn group_index(mut buckets: Buckets, q: Query, row: Row) -> u64 {
+    if q.groups.len() == 0 { return 0 }
+    let key = ""
+    for col in q.groups {
+        let v = export_value(row.cells[col.slot])
+        key.push("${v.len()}:$v")
+    }
+    let slot = buckets.index.get(key) ?? NONE
+    if slot != NONE { return slot }
+    let next = buckets.states.len()
+    let state = initial(q, row.cells.len())
+    for col in q.groups { state.cells[col.slot] = row.cells[col.slot].clone() }
+    buckets.index.insert(move key, next)
+    buckets.states.push(move state)
+    next
 }

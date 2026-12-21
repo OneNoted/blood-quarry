@@ -15,6 +15,7 @@ struct Query {
     source: str = ""
     nodes: Vec<Expr> = []
     aggregates: Vec<u64> = []
+    groups: Vec<Expr> = []
     items: Vec<Item> = []
     filter: u64 = NONE
     order: Vec<Order> = []
@@ -80,6 +81,15 @@ fn parse(sql: str) -> Query fails { Invalid } {
         let id = expression(mut p, mut q, 1, 0)?
         q.filter = id
         if q.aggregates.len() != count { fail Invalid { why: "aggregate in WHERE" } }
+    }
+    if take(mut p, "group") {
+        require(mut p, "by")?
+        loop {
+            let key = reference(mut p)?
+            if key.op != "column" { fail expected(p, "grouping column") }
+            q.groups.push(move key)
+            if !take(mut p, ",") { break }
+        }
     }
     if take(mut p, "order") { q.order = order_by(mut p)? }
     if take(mut p, "limit") { q.limit = natural(mut p)? }

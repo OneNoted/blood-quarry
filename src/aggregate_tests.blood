@@ -11,3 +11,16 @@ test "reject illegal aggregate contexts" {
         assert (run_query("select $s from t","n") ?? "") == ""
     }
 }
+
+test "group keys distinguish null, text and number" {
+    let sql = "select k,sum(n) as total from t group by k order by total desc"
+    let s = "k,n\n,1\n2,3\n\"2\",4\n,6"
+    assert run_query(sql, s)? == "k,total\n,7\n\"2\",4\n2,3"
+    assert run_query(sql, "k,n")? == "k,total"
+}
+
+test "group by multiple columns in encounter order" {
+    let sql = "select a,b from t group by a,b"
+    assert run_query(sql, "a,b\nab,c\na,bc\nab,c")? == "a,b\nab,c\na,bc"
+    assert (run_query("select a,b from t group by a", "a,b") ?? "") == ""
+}
