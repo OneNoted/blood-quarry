@@ -44,8 +44,7 @@ fn insert(mut p: Parser, mut db: Database) fails { Invalid } {
     let cols = targets(mut p, db.tables[index])?
     let candidate = db.tables[index].clone()
     if !take(mut p, "values") {
-        let q = select_query(mut p)?
-        let result = query_table(db, mut q)?
+        let result = select_result(mut p, db)?
         append_table(mut candidate, cols, result)?
         db.tables[index] = move candidate
         return

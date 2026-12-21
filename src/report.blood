@@ -10,10 +10,11 @@ fn report(mut p: Parser, db: Database) -> str fails { Invalid } {
         let i = lookup(db, name(mut p)?)?
         return describe(db.tables[i])
     }
-    let planning = take(mut p, "explain")
-    let q = select_query(mut p)?
-    if planning { return explain(db, mut q)? }
-    output(query_table(db, mut q)?)
+    if take(mut p, "explain") {
+        let q = select_query(mut p)?
+        return explain(db, mut q)?
+    }
+    output(select_result(mut p, db)?)
 }
 
 fn tables(db: Database) -> str {
