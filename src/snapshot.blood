@@ -20,6 +20,16 @@ fn snapshot(db: Database) -> str {
             out.push("\n")
         }
     }
+    for t in db.tables {
+        for c in t.columns {
+            if c.index_name != "" {
+                let a = encode(c.index_name, true)
+                let b = encode(t.name, true)
+                let d = encode(c.name, true)
+                out.push("index,$a,$b,$d\n")
+            }
+        }
+    }
     out.push("end,${db.tables.len()}\n")
     out
 }
@@ -68,6 +78,12 @@ fn restore(data: str) -> Database fails { Invalid } {
             i += 1
         }
         register(mut db, t)?
+    }
+    while i < records.len() && records[i].fields[0].value == "index" {
+        verify_record(records[i], "index", 4)?
+        let fields = records[i].fields
+        add_index(mut db, fields[1].value, fields[2].value, fields[3].value)?
+        i += 1
     }
     if snapshot(db) != data { fail Invalid { why: "incomplete or noncanonical snapshot" } }
     db

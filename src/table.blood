@@ -7,6 +7,7 @@ struct Column {
     required: bool = false
     unique: bool = false
     primary: bool = false
+    index_name: str = ""
 }
 struct Row { cells: Vec<Value> = [] }
 struct Table { indexes: Vec<HashIndex> = [], name: str = "", columns: Vec<Column> = [], rows: Vec<Row> = [] }

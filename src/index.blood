@@ -28,7 +28,7 @@ fn rebuild(mut t: Table) fails { Invalid } {
     for row in t.rows { validate_row(t, row)? }
     let indexes: Vec<HashIndex> = []
     for i in 0..t.columns.len() {
-        if t.columns[i].unique { indexes.push(build_index(t, i)?) }
+        if t.columns[i].unique || t.columns[i].index_name != "" { indexes.push(build_index(t, i)?) }
     }
     t.indexes = move indexes
 }
@@ -38,4 +38,42 @@ fn index_for(t: Table, slot: u64) -> u64 {
         if t.indexes[i].slot == slot { return i }
     }
     NONE
+}
+
+fn add_index(mut db: Database, label: str, source: str, column: str) fails { Invalid } {
+    if label == "" { fail Invalid { why: "empty index name" } }
+    for t in db.tables {
+        for c in t.columns {
+            if lower(c.index_name) == lower(label) { fail Invalid { why: "duplicate index: $label" } }
+        }
+    }
+    let i = lookup(db, source)?
+    let slot = resolve(Expr { op: "column", name: column.clone() }, db.tables[i].columns)?
+    if index_for(db.tables[i], slot) != NONE { fail Invalid { why: "already indexed: $column" } }
+    let index = build_index(db.tables[i], slot)?
+    db.tables[i].columns[slot].index_name = label.clone()
+    db.tables[i].indexes.push(move index)
+}
+
+fn create_index(mut p: Parser, mut db: Database) fails { Invalid } {
+    let label = name(mut p)?
+    require(mut p, "on")?
+    let source = name(mut p)?
+    require(mut p, "(")?
+    let col = name(mut p)?
+    require(mut p, ")")?
+    add_index(mut db, label, source, col)?
+}
+
+fn drop_index(mut db: Database, label: str) fails { Invalid } {
+    for i in 0..db.tables.len() {
+        for j in 0..db.tables[i].columns.len() {
+            if lower(db.tables[i].columns[j].index_name) == lower(label) {
+                db.tables[i].columns[j].index_name = ""
+                rebuild(mut db.tables[i])?
+                return
+            }
+        }
+    }
+    fail Invalid { why: "no such index: $label" }
 }
