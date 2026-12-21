@@ -25,3 +25,6 @@ run = "python tools/recovery.py"
 
 [tasks.ranges]
 run = "python tools/ranges.py"
+
+[tasks.pipeline]
+run = "python tools/pipeline.py"
