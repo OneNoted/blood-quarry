@@ -25,6 +25,7 @@ fn json_string(s: str) -> str {
 }
 
 pub fn json(result: ResultSet, lines: bool) -> str fails { Invalid } {
+    validate_result(result)?
     let keys: Vec<str> = []
     let seen: Map<str, bool> = Map.new()
     for col in result.columns {
@@ -35,7 +36,6 @@ pub fn json(result: ResultSet, lines: bool) -> str fails { Invalid } {
     let out = if lines { "" } else { "[" }
     for i in 0..result.rows.len() {
         let row = result.rows[i]
-        if row.cells.len() != keys.len() { fail Invalid { why: "result row width mismatch" } }
         if i > 0 { out.push(if lines { "\n" } else { "," }) }
         out.push("{")
         for j in 0..keys.len() {

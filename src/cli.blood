@@ -1,6 +1,6 @@
 namespace quarry
 
-const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE\n       quarry memory SQL\n       quarry db PATH SQL\n       quarry read PATH SQL\n       quarry json|jsonl PATH SQL\n       quarry integrity|pages PATH\n       quarry dump PATH\n       quarry backup PATH NEW_PATH\n       quarry upgrade PATH\n       quarry file PATH SCRIPT\n       quarry import PATH TABLE CSV\n       quarry --params RECORD db|read|json|jsonl PATH SQL\nuse - for one input CSV or SCRIPT"
+const USAGE: str = "usage: quarry [--json|--jsonl] SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE\n       quarry memory SQL\n       quarry db PATH SQL\n       quarry read PATH SQL\n       quarry json|jsonl PATH SQL\n       quarry integrity|pages PATH\n       quarry dump PATH\n       quarry backup PATH NEW_PATH\n       quarry upgrade PATH\n       quarry file PATH SCRIPT\n       quarry import PATH TABLE CSV\n       quarry --params RECORD db|read|json|jsonl PATH SQL\nuse - for one input CSV or SCRIPT"
 
 fn command(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
     if args.len() == 1 && args[0] == "--help" { return USAGE }
@@ -42,20 +42,24 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } fails { In
         }
         return integrity(read_snapshot(path)?, mode == "pages")?
     }
-    let q = parse(mode)?
-    if args.len() != q.joins.len() + 2 { fail Invalid { why: "supply one file per source in query order" } }
+    let format = mode == "--json" || mode == "--jsonl"
+    let first: u64 = if format { 2 } else { 1 }
+    let q = parse(args[first - 1])?
+    if args.len() != q.joins.len() + first + 1 { fail Invalid { why: "supply one file per source in query order" } }
     let stdin = false
-    for i in 1..args.len() {
+    for i in first..args.len() {
         if args[i] != "-" { continue }
         if stdin { fail Invalid { why: "standard input supplied twice" } }
         stdin = true
     }
-    let input = table(q.source, input_text(path)?)?
+    let input = table(q.source, input_text(args[first])?)?
     for i in 0..q.joins.len() {
-        let right = table(q.joins[i].source, input_text(args[i + 2])?)?
+        let right = table(q.joins[i].source, input_text(args[i + first + 1])?)?
         input = hash_join(input, right, q.joins[i])?
     }
-    output(execute(mut q, input)?)
+    let result = execute(mut q, input)?
+    if format { return json(result_set(mut result), mode == "--jsonl")? }
+    output(result)
 }
 
 fn input_text(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError } {

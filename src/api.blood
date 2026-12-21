@@ -33,13 +33,26 @@ pub fn deserialize(bytes: str) -> Database fails { Invalid } {
 
 pub fn append_rows(mut db: Database, source: str, batch: ResultSet) -> u64 fails { Invalid } {
     let slot = lookup(db, source)?
-    let incoming = Table { rows: batch.rows.clone() }
-    for name in batch.columns {
-        incoming.columns.push(Column { source: source.clone(), name: name.clone() })
-    }
+    let incoming = batch_table(batch, source)?
+    append_batch(mut db, slot, incoming)?
+}
+
+fn validate_result(batch: ResultSet) fails { Invalid } {
     for row in batch.rows {
         if row.cells.len() != batch.columns.len() { fail Invalid { why: "invalid batch row width" } }
         for cell in row.cells { validate_parameter(cell)? }
     }
-    append_batch(mut db, slot, incoming)?
+}
+
+fn batch_table(batch: ResultSet, source: str) -> Table fails { Invalid } {
+    validate_result(batch)?
+    let t = Table { rows: batch.rows.clone() }
+    for name in batch.columns {
+        t.columns.push(Column { source: source.clone(), name: name.clone() })
+    }
+    t
+}
+
+pub fn to_csv(batch: ResultSet) -> str fails { Invalid } {
+    output(batch_table(batch, "")?)
 }

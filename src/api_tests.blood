@@ -76,3 +76,12 @@ test "typed batches apply defaults and reject partial inserts" {
     assert (quarry.append_rows(mut db,"t",duplicate) ?? 1) == 1
     assert quarry.query(db,"select * from t")?.rows.len() == 50
 }
+
+test "result serializers reject malformed rows" {
+    let bad = quarry.ResultSet { columns: ["x"], rows: [quarry.Row {}] }
+    assert (quarry.json(bad,false) ?? "error") == "error"
+    assert (quarry.to_csv(bad) ?? "error") == "error"
+    let db = quarry.Database {}
+    let _ = quarry.import_csv(mut db,"t","x\n\"1\"\n1")?
+    assert quarry.to_csv(quarry.query(db,"select * from t")?)? == "x\n\"1\"\n1"
+}
