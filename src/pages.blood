@@ -48,3 +48,31 @@ fn unpack(file: str) -> str fails { Invalid } {
     }
     parts.after.clone()
 }
+
+fn integrity(file: str, pages: bool) -> str fails { Invalid } {
+    let data = unpack(file)?
+    let db = restore(data)?
+    let header = file.len() - data.len()
+    let count = page_count(data)
+    if pages {
+        let out = "page,file_offset,bytes,adler32"
+        for i in 0..count {
+            let start = i * PAGE_SIZE
+            let remaining = data.len() - start
+            let size = if remaining < PAGE_SIZE { remaining } else { PAGE_SIZE }
+            let checksum = page_checksum(data, i)
+            out.push("\n${i + 1},${header + start},$size,$checksum")
+        }
+        return out
+    }
+    let kind = if header == 0 { "legacy" } else { "pages-v1" }
+    let rows: u64 = 0
+    let indexes: u64 = 0
+    for t in db.tables {
+        rows += t.rows.len()
+        indexes += t.indexes.len()
+    }
+    let out = "status,format,file_bytes,payload_bytes,pages,tables,rows,indexes"
+    out.push("\nok,$kind,${file.len()},${data.len()},$count,${db.tables.len()},$rows,$indexes")
+    out
+}

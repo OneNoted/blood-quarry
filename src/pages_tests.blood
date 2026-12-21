@@ -29,3 +29,15 @@ test "read-only legacy access leaves bytes unchanged until a successful mutation
         assert (read_only(path,"select * from t") ?? "error") == "error"
     }
 }
+
+test "integrity checks the schema after byte verification" {
+    let db = Database {}
+    let _ = script(mut db, "$PAIRS create index idx on t(b)")?
+    let body = snapshot(db)
+    let file = pack(body)
+    assert integrity(file,false)?.contains("ok,pages-v1,${file.len()},${body.len()},1,1,3,2")
+    assert integrity(body,false)?.contains("ok,legacy,")
+    assert integrity(file,true)?.contains("1,${file.len()-body.len()},${body.len()},")
+    let invalid = pack(body.replace("row,2,1","row,1,1"))
+    assert (integrity(invalid,false) ?? "error") == "error"
+}
