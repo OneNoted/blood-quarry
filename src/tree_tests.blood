@@ -1,0 +1,25 @@
+namespace quarry
+
+test "tree skips distant leaves and follows duplicate runs" {
+    let t = Table {}
+    for i in 0..400 {
+        t.rows.push(Row { cells: [integer(((399-i)/20).to_i64())] })
+    }
+    let tree = bulk_load(t,0)
+    assert tree.levels == 3 && tree.leaves == 25
+    let exact = seek(t,0,tree,Bounds { low: integer(5),high: integer(5) })
+    assert exact.ids.len() == 20 && exact.ids[0] == 280 && exact.ids[19] == 299
+    assert exact.branches == 2 && exact.leaves <= 3
+    let open = seek(t,0,tree,Bounds { low: integer(5),high: integer(7),open_low: true,open_high: true })
+    assert open.ids.len() == 20 && open.ids[0] == 260
+    assert seek(t,0,tree,Bounds { low: integer(30) }).leaves == 0
+}
+
+test "tree skips nulls and uses typed ordering" {
+    let t = table("t","v\n1\n\n\"1\"\n-1")?
+    let tree = bulk_load(t,0)
+    let rows = seek(t,0,tree,Bounds {})
+    assert rows.ids.len() == 3
+    assert rows.ids[0] == 3 && rows.ids[1] == 0 && rows.ids[2] == 2
+    assert bulk_load(table("t","v")?,0).pages.len() == 0
+}

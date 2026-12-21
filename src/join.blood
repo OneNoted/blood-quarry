@@ -57,7 +57,7 @@ fn hash_join(left: Table, right: Table, spec: Join) -> Table fails { Invalid } {
     result
 }
 
-fn probe(mut result: Table, left: Table, right: Table, index: HashIndex, a: u64, preserve: bool) {
+fn probe(mut result: Table, left: Table, right: Table, index: Index, a: u64, preserve: bool) {
     for row in left.rows {
         let j = index.heads.get(key_part(row.cells[a])) ?? NONE
         if j == NONE && preserve {

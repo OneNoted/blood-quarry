@@ -1,14 +1,16 @@
 namespace quarry
 
-struct HashIndex {
+struct Index {
+    tree: Tree = Tree {}
     slot: u64
     heads: Map<str, u64> = Map.new()
     links: Vec<u64> = []
 }
 
-fn build_index(t: Table, slot: u64) -> HashIndex fails { Invalid } {
-    let index = HashIndex { slot: slot }
+fn build_index(t: Table, slot: u64) -> Index fails { Invalid } {
+    let index = Index { slot: slot }
     let col = t.columns[slot]
+    if col.primary { index.tree = bulk_load(t, slot) }
     for i in 0..t.rows.len() { index.links.push(NONE) }
     let i = t.rows.len()
     while i > 0 {
@@ -26,7 +28,7 @@ fn build_index(t: Table, slot: u64) -> HashIndex fails { Invalid } {
 
 fn rebuild(mut t: Table) fails { Invalid } {
     for row in t.rows { validate_row(t, row)? }
-    let indexes: Vec<HashIndex> = []
+    let indexes: Vec<Index> = []
     for i in 0..t.columns.len() {
         if t.columns[i].unique || t.columns[i].index_name != "" { indexes.push(build_index(t, i)?) }
     }

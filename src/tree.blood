@@ -1,0 +1,106 @@
+namespace quarry
+
+const FANOUT: u64 = 16
+
+struct Node {
+    ids: Vec<u64> = []
+    last: u64 = NONE
+}
+
+struct Tree {
+    pages: Vec<Node> = []
+    leaves: u64 = 0
+    levels: u64 = 0
+}
+
+struct Bounds {
+    low: Value = Value {}
+    high: Value = Value {}
+    open_low: bool = false
+    open_high: bool = false
+}
+
+struct Matches {
+    ids: Vec<u64> = []
+    branches: u64 = 0
+    leaves: u64 = 0
+}
+
+fn bulk_load(t: Table, slot: u64) -> Tree {
+    let entries: Vec<Row> = []
+    for i in 0..t.rows.len() {
+        let v = t.rows[i].cells[slot]
+        if v.kind != "null" { entries.push(Row { cells: [v.clone(), integer(i.to_i64())] }) }
+    }
+    let tree = Tree {}
+    if entries.len() == 0 { return tree }
+    let ordered = sorted_rows(entries, [Order {}])
+    let node = Node {}
+    for entry in ordered {
+        let id = entry.cells[1].number.to_u64()
+        node.ids.push(id)
+        node.last = id
+        if node.ids.len() == FANOUT {
+            tree.pages.push(move node)
+            node = Node {}
+        }
+    }
+    if node.ids.len() > 0 { tree.pages.push(move node) }
+    tree.leaves = tree.pages.len()
+    tree.levels = 1
+    let level: u64 = 0
+    while tree.pages.len() - level > 1 {
+        let stop = tree.pages.len()
+        let branch = Node {}
+        for i in level..stop {
+            branch.ids.push(i)
+            branch.last = tree.pages[i].last
+            if branch.ids.len() == FANOUT || i + 1 == stop {
+                tree.pages.push(move branch)
+                branch = Node {}
+            }
+        }
+        level = stop
+        tree.levels += 1
+    }
+    tree
+}
+
+fn below(value: Value, bounds: Bounds) -> bool {
+    if bounds.low.kind == "null" { return false }
+    let cmp = compare(value, bounds.low)
+    cmp < 0 || (cmp == 0 && bounds.open_low)
+}
+
+fn above(value: Value, bounds: Bounds) -> bool {
+    if bounds.high.kind == "null" { return false }
+    let cmp = compare(value, bounds.high)
+    cmp > 0 || (cmp == 0 && bounds.open_high)
+}
+
+fn seek(t: Table, slot: u64, tree: Tree, bounds: Bounds) -> Matches {
+    let out = Matches {}
+    if tree.leaves == 0 { return out }
+    let page = tree.pages.len() - 1
+    while page >= tree.leaves {
+        out.branches += 1
+        let child = NONE
+        for id in tree.pages[page].ids {
+            let last = tree.pages[id].last
+            if !below(t.rows[last].cells[slot], bounds) { child = id; break }
+        }
+        if child == NONE { return out }
+        page = child
+    }
+    while page < tree.leaves {
+        out.leaves += 1
+        for id in tree.pages[page].ids {
+            let v = t.rows[id].cells[slot]
+            if below(v, bounds) { continue }
+            if above(v, bounds) { return out }
+            out.ids.push(id)
+        }
+        page += 1
+    }
+    out
+}
