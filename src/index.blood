@@ -10,7 +10,7 @@ struct Index {
 fn build_index(t: Table, slot: u64) -> Index fails { Invalid } {
     let index = Index { slot: slot }
     let col = t.columns[slot]
-    if col.primary { index.tree = bulk_load(t, slot) }
+    if col.primary || col.ordered { index.tree = bulk_load(t, slot) }
     for i in 0..t.rows.len() { index.links.push(NONE) }
     let i = t.rows.len()
     while i > 0 {
@@ -42,7 +42,7 @@ fn index_for(t: Table, slot: u64) -> u64 {
     NONE
 }
 
-fn add_index(mut db: Database, label: str, source: str, column: str) fails { Invalid } {
+fn add_index(mut db: Database, label: str, source: str, column: str, ordered: bool) fails { Invalid } {
     if label == "" { fail Invalid { why: "empty index name" } }
     for t in db.tables {
         for c in t.columns {
@@ -52,6 +52,7 @@ fn add_index(mut db: Database, label: str, source: str, column: str) fails { Inv
     let i = lookup(db, source)?
     let slot = resolve(Expr { op: "column", name: column.clone() }, db.tables[i].columns)?
     if index_for(db.tables[i], slot) != NONE { fail Invalid { why: "already indexed: $column" } }
+    db.tables[i].columns[slot].ordered = ordered
     let index = build_index(db.tables[i], slot)?
     db.tables[i].columns[slot].index_name = label.clone()
     db.tables[i].indexes.push(move index)
@@ -64,7 +65,12 @@ fn create_index(mut p: Parser, mut db: Database) fails { Invalid } {
     require(mut p, "(")?
     let col = name(mut p)?
     require(mut p, ")")?
-    add_index(mut db, label, source, col)?
+    let ordered = false
+    if take(mut p, "using") {
+        ordered = take(mut p, "btree")
+        if !ordered { require(mut p, "hash")? }
+    }
+    add_index(mut db, label, source, col, ordered)?
 }
 
 fn drop_index(mut db: Database, label: str) fails { Invalid } {
@@ -72,6 +78,7 @@ fn drop_index(mut db: Database, label: str) fails { Invalid } {
         for j in 0..db.tables[i].columns.len() {
             if lower(db.tables[i].columns[j].index_name) == lower(label) {
                 db.tables[i].columns[j].index_name = ""
+                db.tables[i].columns[j].ordered = false
                 rebuild(mut db.tables[i])?
                 return
             }

@@ -46,7 +46,8 @@ fn sql_dump(db: Database) -> str {
             if c.index_name != "" {
                 let idx = encode(c.index_name, true)
                 let field = encode(c.name, true)
-                out.push("CREATE INDEX $idx ON $name ($field);\n")
+                let method = if c.ordered { " USING BTREE" } else { "" }
+                out.push("CREATE INDEX $idx ON $name ($field)$method;\n")
             }
         }
     }

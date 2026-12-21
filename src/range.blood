@@ -42,7 +42,8 @@ fn range_access(q: Query, t: Table, id: u64) -> Access {
     }
     if q.nodes[col].op != "column" { return Access {} }
     let slot = q.nodes[col].slot
-    if !t.columns[slot].primary { return Access {} }
+    if !t.columns[slot].primary && !t.columns[slot].ordered { return Access {} }
+    if id != q.filter && !t.columns[slot].required { return Access {} }
     let index = index_for(t, slot)
     let matches = seek(t, slot, t.indexes[index].tree, bounds)
     matches.ids = in_file_order(matches.ids)

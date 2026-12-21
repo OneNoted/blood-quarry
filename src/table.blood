@@ -8,6 +8,7 @@ struct Column {
     unique: bool = false
     primary: bool = false
     index_name: str = ""
+    ordered: bool = false
 }
 struct Row { cells: Vec<Value> = [] }
 struct Table { indexes: Vec<Index> = [], name: str = "", columns: Vec<Column> = [], rows: Vec<Row> = [] }

@@ -26,7 +26,8 @@ fn snapshot(db: Database) -> str {
                 let a = encode(c.index_name, true)
                 let b = encode(t.name, true)
                 let d = encode(c.name, true)
-                out.push("index,$a,$b,$d\n")
+                let tag = if c.ordered { "btree" } else { "index" }
+                out.push("$tag,$a,$b,$d\n")
             }
         }
     }
@@ -79,10 +80,12 @@ fn restore(data: str) -> Database fails { Invalid } {
         }
         register(mut db, t)?
     }
-    while i < records.len() && records[i].fields[0].value == "index" {
-        verify_record(records[i], "index", 4)?
+    while i < records.len() {
+        let kind = records[i].fields[0].value
+        if kind != "index" && kind != "btree" { break }
+        verify_record(records[i], kind, 4)?
         let fields = records[i].fields
-        add_index(mut db, fields[1].value, fields[2].value, fields[3].value)?
+        add_index(mut db, fields[1].value, fields[2].value, fields[3].value, kind == "btree")?
         i += 1
     }
     if snapshot(db) != data { fail Invalid { why: "incomplete or noncanonical snapshot" } }

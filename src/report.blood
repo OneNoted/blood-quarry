@@ -34,7 +34,7 @@ fn indexes(db: Database) -> str {
             if !c.unique && c.index_name == "" { continue }
             let col = export_value(string_value(c.name))
             let index = if c.index_name == "" { "" } else { export_value(string_value(c.index_name)) }
-            let kind = if c.primary { "primary" } else if c.unique { "unique" } else { "hash" }
+            let kind = if c.primary { "primary" } else if c.unique { "unique" } else if c.ordered { "btree" } else { "hash" }
             out.push("\n$label,$col,$index,$kind")
         }
     }

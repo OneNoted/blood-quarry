@@ -38,3 +38,20 @@ test "range bounds decline expressions that depend on the row" {
     assert memory("$PAIRS select a from t where a>null")? == "a"
     assert memory("$PAIRS select a from t where a<3 and b=1")? == "a\n2"
 }
+
+test "secondary btree survives snapshot and SQL dump" {
+    let db = Database {}
+    let _ = script(mut db, "$PAIRS create index idx on t(b) using btree;insert into t values(4,2)")?
+    let copy = restore(snapshot(db))?
+    assert script(mut copy,"show indexes")?.contains("t,b,idx,btree")
+    assert script(mut copy,"explain select * from t where b>=1")?.contains("range,t idx")
+    let dump = sql_dump(copy)
+    assert memory("$dump select a from t where b>=1")? == "a\n1\n2\n4"
+    assert memory("$dump show indexes")?.contains("t,b,idx,btree")
+}
+
+test "nullable ranges scan when residual expressions can raise errors" {
+    let sql = "$PAIRS create index idx on t(b) using btree;"
+    assert (memory("$sql select * from t where b>9 and 'bad'") ?? "error") == "error"
+    assert memory("$sql drop index idx;explain select * from t where b>2")?.contains("scan,t")
+}
