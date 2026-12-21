@@ -1,10 +1,11 @@
 namespace quarry
 
 test "malformed command arguments fail before file operations" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, std.sys.SystemStdio } {
         for args in [["memory","select","extra"],["backup","missing"],["profile","missing","extra"],["import","missing","x"]] {
             assert (command(args) ?? "error") == "error"
         }
+        assert (command(["select * from t join u on t.a=u.a","-","-"]) ?? "error") == "error"
         assert command(["--help"])? == USAGE
         assert command(["memory","create table t(a any);select * from t"])? == "a"
     }

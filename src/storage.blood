@@ -1,6 +1,6 @@
 namespace quarry
 
-struct Operation { sql: str = "", source: str = "", file: str = "" }
+struct Operation { data: str = "", sql: str = "", source: str = "", file: str = "" }
 
 fn writer_lock(path: str) -> std.os.Fd needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let lock = "$path.lock"
@@ -25,8 +25,9 @@ fn store(path: str, op: Operation) -> str needs { std.sys.Fs } fails { Invalid, 
         db = restore(previous)?
     }
     let result = ""
-    if op.file != "" {
-        let count = import_csv(mut db, op.source, std.sys.Fs.read_text(op.file)?)?
+    if op.file != "" || op.source != "" {
+        let raw = if op.file == "" { op.data.clone() } else { std.sys.Fs.read_text(op.file)? }
+        let count = import_csv(mut db, op.source, raw)?
         result = "imported\n$count"
     } else {
         result = script(mut db, op.sql)?
