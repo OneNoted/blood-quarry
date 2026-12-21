@@ -21,6 +21,18 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
     let a = evaluate(q, e.left, row)?
     if e.op == "isnull" { return truth(a.kind == "null") }
     if e.op == "notnull" { return truth(a.kind != "null") }
+    if e.op == "not" {
+        if a.kind == "null" { return Value {} }
+        return truth(!predicate(a)?)
+    }
+    if e.op == "and" || e.op == "or" {
+        let decisive = e.op == "or"
+        if a.kind != "null" && predicate(a)? == decisive { return truth(decisive) }
+        let rhs = evaluate(q, e.right, row)?
+        if rhs.kind != "null" && predicate(rhs)? == decisive { return truth(decisive) }
+        if a.kind == "null" || rhs.kind == "null" { return Value {} }
+        return truth(!decisive)
+    }
     let b = evaluate(q, e.right, row)?
     if a.kind == "null" || b.kind == "null" { return Value {} }
     let cmp = compare(a, b)
@@ -30,4 +42,9 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
     if e.op == ">" { return truth(cmp > 0) }
     if e.op == "<=" { return truth(cmp <= 0) }
     truth(cmp >= 0)
+}
+
+fn predicate(v: Value) -> bool fails { Invalid } {
+    if v.kind == "text" { fail Invalid { why: "text used as predicate" } }
+    v.number != 0
 }
