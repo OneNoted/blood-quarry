@@ -1,0 +1,18 @@
+namespace quarry
+
+test "published snapshot survives failures and rejects busy writers" {
+    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
+        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let path = "$dir/test.qdb"
+        let _ = persistent(path, PAIRS)?
+        let before = std.sys.Fs.read_text(path)?
+        assert (persistent(path,"delete from t;select bad from t") ?? "error") == "error"
+        assert std.sys.Fs.read_text(path)? == before
+        assert persistent(path,"select count(*) as n from t")? == "n\n3"
+        std.sys.Fs.create_dir_mode("$path.lock",448)?
+        assert (persistent(path,"delete from t") ?? "busy") == "busy"
+        assert std.sys.Fs.exists("$path.lock")?
+        assert std.sys.Fs.read_text(path)? == before
+    }
+}

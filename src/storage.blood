@@ -1,0 +1,24 @@
+namespace quarry
+
+fn persistent(path: str, sql: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let lock = "$path.lock"
+    std.sys.Fs.create_dir_mode(lock, 448)?
+    defer { let _ = try std.sys.Fs.remove_tree(lock) }
+    let db = Database {}
+    let previous = ""
+    if std.sys.Fs.exists(path)? {
+        if !(std.sys.Fs.stat(path)?.kind is .File) { fail Invalid { why: "expected a regular database file" } }
+        previous = std.sys.Fs.read_text(path)?
+        db = restore(previous)?
+    }
+    let result = script(mut db, sql)?
+    let data = snapshot(db)
+    if data != previous {
+        let staged = "$lock/snapshot"
+        std.sys.Fs.write(staged, std.text.to_bytes(data))?
+        std.sys.Fs.set_mode(staged, 384)?
+        if std.sys.Fs.read_text(staged)? != data { fail Invalid { why: "snapshot write failed" } }
+        std.sys.Fs.rename(staged, path)?
+    }
+    result
+}
