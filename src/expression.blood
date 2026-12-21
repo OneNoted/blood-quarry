@@ -38,6 +38,9 @@ fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fail
     } else if token.kind == "bound" {
         p.pos += 1
         id = append_expr(mut q, Expr { op: "literal", literal: token.value.clone() })
+    } else if token.kind == "placeholder" {
+        p.pos += 1
+        id = append_expr(mut q, Expr { op: "placeholder" })
     } else if token.kind == "parameter" {
         fail expected(p, "bound parameter")
     } else if token.kind == "number" {
