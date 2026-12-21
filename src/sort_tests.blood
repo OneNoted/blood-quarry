@@ -26,3 +26,10 @@ test "null placement is independent of direction" {
     assert run_query("select * from t order by n desc nulls first",s)? == "n,i\n,2\n,3\n3,1\n2,4"
     assert (run_query("select * from t order by n nulls",s) ?? "") == ""
 }
+
+test "qualified sort names distinguish self join outputs" {
+    let sql = "select p.a,q.a from t as p join t as q on p.a=q.b order by q.a"
+    assert memory("$PAIRS $sql")? == "a,a\n2,1\n1,2"
+    assert memory("$PAIRS select a,row_number() over(order by t.a desc) as n from t order by t.a")? == "a,n\n1,3\n2,2\n3,1"
+    assert (memory("$PAIRS select a as x from t order by t.x") ?? "") == ""
+}

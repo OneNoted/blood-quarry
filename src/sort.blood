@@ -1,6 +1,6 @@
 namespace quarry
 
-struct Order { name: str = "", slot: u64 = 0, descending: bool = false, nulls_first: bool = true }
+struct Order { source: str = "", name: str = "", slot: u64 = 0, descending: bool = false, nulls_first: bool = true }
 
 fn order_by(mut p: Parser) -> Vec<Order> fails { Invalid } {
     require(mut p, "by")?
@@ -13,6 +13,10 @@ fn order_by(mut p: Parser) -> Vec<Order> fails { Invalid } {
             key.slot = n - 1
         } else {
             key.name = name(mut p)?
+            if take(mut p, ".") {
+                key.source = key.name.clone()
+                key.name = name(mut p)?
+            }
         }
         key.descending = take(mut p, "desc")
         if !key.descending { let _ = take(mut p, "asc") }
@@ -30,7 +34,7 @@ fn order_by(mut p: Parser) -> Vec<Order> fails { Invalid } {
 fn sort_slots(mut keys: Vec<Order>, columns: Vec<Column>) fails { Invalid } {
     for i in 0..keys.len() {
         if keys[i].name != "" {
-            let e = Expr { op: "column", name: keys[i].name.clone() }
+            let e = Expr { op: "column", source: keys[i].source.clone(), name: keys[i].name.clone() }
             keys[i].slot = resolve(e, columns)?
         }
         if keys[i].slot >= columns.len() { fail Invalid { why: "ORDER BY position out of range" } }

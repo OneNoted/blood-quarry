@@ -83,7 +83,12 @@ fn prepare(mut q: Query, columns: Vec<Column>) -> Table fails { Invalid } {
     bind(mut q, columns)?
     let result = Table {}
     for item in q.items {
-        result.columns.push(Column { source: "", name: item.alias.clone() })
+        let source = ""
+        let e = q.nodes[item.expr]
+        if e.op == "column" && lower(columns[e.slot].name) == lower(item.alias) {
+            source = columns[e.slot].source.clone()
+        }
+        result.columns.push(Column { source: move source, name: item.alias.clone() })
     }
     sort_slots(mut q.order, result.columns)?
     result
