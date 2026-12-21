@@ -34,6 +34,14 @@ fn register(mut db: Database, t: Table) fails { Invalid } {
 fn create_table(mut p: Parser, mut db: Database) fails { Invalid } {
     require(mut p, "table")?
     let t = Table { name: name(mut p)? }
+    if take(mut p, "as") {
+        let q = select_query(mut p)?
+        let result = query_table(db, mut q)?
+        result.name = t.name.clone()
+        for i in 0..result.columns.len() { result.columns[i].source = t.name.clone() }
+        register(mut db, result)?
+        return
+    }
     require(mut p, "(")?
     loop {
         let col = name(mut p)?

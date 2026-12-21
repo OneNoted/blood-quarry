@@ -15,3 +15,14 @@ test "catalog rejects ambiguous schemas and unsupported types" {
         assert (memory(s) ?? "error") == "error"
     }
 }
+
+test "materialized report is independent from source" {
+    let sql = "$PAIRS create table report as select b,count(*) as n from t group by b;delete from t;"
+    assert memory("$sql select report.n,b from report order by b")? == "n,b\n1,\n1,1\n1,2"
+}
+
+test "derived tables reject duplicate names and omit source constraints" {
+    assert (memory("$PAIRS create table x as select a,a from t") ?? "error") == "error"
+    let sql = "$PAIRS create table x as select * from t limit 0;insert into x values(null,'ok');"
+    assert memory("$sql select * from x")? == "a,b\n,ok"
+}
