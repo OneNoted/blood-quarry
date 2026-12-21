@@ -43,6 +43,6 @@ fn change_rows(mut p: Parser, mut db: Database, deleting: bool) fails { Invalid 
         for a in changes { copy.cells[a.slot] = evaluate(q, a.expr, row)? }
         result.rows.push(move copy)
     }
-    validate_table(result)?
+    rebuild(mut result)?
     db.tables[index] = move result
 }

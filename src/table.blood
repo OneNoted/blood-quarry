@@ -9,7 +9,7 @@ struct Column {
     primary: bool = false
 }
 struct Row { cells: Vec<Value> = [] }
-struct Table { name: str = "", columns: Vec<Column> = [], rows: Vec<Row> = [] }
+struct Table { indexes: Vec<HashIndex> = [], name: str = "", columns: Vec<Column> = [], rows: Vec<Row> = [] }
 
 fn lower(s: str) -> str {
     std.text.ascii_lower_str(s)

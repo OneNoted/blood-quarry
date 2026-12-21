@@ -67,7 +67,6 @@ fn restore(data: str) -> Database fails { Invalid } {
             t.rows.push(move row)
             i += 1
         }
-        validate_table(t)?
         register(mut db, t)?
     }
     if snapshot(db) != data { fail Invalid { why: "incomplete or noncanonical snapshot" } }

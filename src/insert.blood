@@ -56,21 +56,6 @@ fn insert(mut p: Parser, mut db: Database) fails { Invalid } {
         candidate.rows.push(move row)
         if !take(mut p, ",") { break }
     }
-    validate_table(candidate)?
+    rebuild(mut candidate)?
     db.tables[index] = move candidate
-}
-
-fn validate_table(t: Table) fails { Invalid } {
-    for row in t.rows { validate_row(t, row)? }
-    for i in 0..t.columns.len() {
-        let c = t.columns[i]
-        if !c.unique { continue }
-        let seen: Map<str, bool> = Map.new()
-        for row in t.rows {
-            if row.cells[i].kind == "null" { continue }
-            let key = key_part(row.cells[i])
-            if seen.contains(key) { fail Invalid { why: "duplicate value for ${t.name}.${c.name}" } }
-            seen.insert(move key, true)
-        }
-    }
 }

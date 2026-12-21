@@ -1,0 +1,17 @@
+namespace quarry
+
+test "unique lookup reflects mutations, rollback and reopen" {
+    let db = Database {}
+    let _ = script(mut db, "$PAIRS update t set a=4 where a=1; delete from t where a=2; begin; delete from t; rollback")?
+    let restored = restore(snapshot(db))?
+    for t in [db.tables[0].clone(), restored.tables[0].clone()] {
+        assert index_for(t,0) == 0 && index_for(t,1) == NONE
+        assert t.indexes[0].heads.get(key_part(integer(4)))? == 0
+        assert !t.indexes[0].heads.contains(key_part(integer(2)))
+    }
+}
+
+test "join on stored primary key sees changed keys" {
+    let sql = "$PAIRS create table r(id integer primary key);insert into r values(2); update r set id=3;"
+    assert memory("$sql select t.a from t join r on t.a=r.id")? == "a\n3"
+}

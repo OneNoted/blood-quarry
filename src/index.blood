@@ -1,0 +1,41 @@
+namespace quarry
+
+struct HashIndex {
+    slot: u64
+    heads: Map<str, u64> = Map.new()
+    links: Vec<u64> = []
+}
+
+fn build_index(t: Table, slot: u64) -> HashIndex fails { Invalid } {
+    let index = HashIndex { slot: slot }
+    let col = t.columns[slot]
+    for i in 0..t.rows.len() { index.links.push(NONE) }
+    let i = t.rows.len()
+    while i > 0 {
+        i -= 1
+        let cell = t.rows[i].cells[slot]
+        if cell.kind == "null" { continue }
+        let key = key_part(cell)
+        let next = index.heads.get(key) ?? NONE
+        if col.unique && next != NONE { fail Invalid { why: "duplicate value for ${t.name}.${col.name}" } }
+        index.links[i] = next
+        index.heads.insert(move key, i)
+    }
+    index
+}
+
+fn rebuild(mut t: Table) fails { Invalid } {
+    for row in t.rows { validate_row(t, row)? }
+    let indexes: Vec<HashIndex> = []
+    for i in 0..t.columns.len() {
+        if t.columns[i].unique { indexes.push(build_index(t, i)?) }
+    }
+    t.indexes = move indexes
+}
+
+fn index_for(t: Table, slot: u64) -> u64 {
+    for i in 0..t.indexes.len() {
+        if t.indexes[i].slot == slot { return i }
+    }
+    NONE
+}

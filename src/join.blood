@@ -34,21 +34,20 @@ fn hash_join(left: Table, right: Table, spec: Join) -> Table fails { Invalid } {
     if (x < width) == (y < width) { fail Invalid { why: "ON must compare opposite sides of JOIN" } }
     let a = if x < width { x } else { y }
     let b = if x < width { y - width } else { x - width }
-    let heads: Map<str, u64> = Map.new()
-    let links: Vec<u64> = []
-    for i in 0..right.rows.len() { links.push(NONE) }
-    let i = right.rows.len()
-    while i > 0 {
-        i -= 1
-        let cell = right.rows[i].cells[b]
-        if cell.kind == "null" { continue }
-        let key = key_part(cell)
-        links[i] = heads.get(key) ?? NONE
-        heads.insert(move key, i)
+    let existing = index_for(right, b)
+    if existing != NONE {
+        probe(mut result, left, right, right.indexes[existing], a, spec.preserve)
+    } else {
+        let index = build_index(right, b)?
+        probe(mut result, left, right, index, a, spec.preserve)
     }
+    result
+}
+
+fn probe(mut result: Table, left: Table, right: Table, index: HashIndex, a: u64, preserve: bool) {
     for row in left.rows {
-        let j = heads.get(key_part(row.cells[a])) ?? NONE
-        if j == NONE && spec.preserve {
+        let j = index.heads.get(key_part(row.cells[a])) ?? NONE
+        if j == NONE && preserve {
             let out = row.clone()
             for col in right.columns { out.cells.push(Value {}) }
             result.rows.push(move out)
@@ -57,8 +56,7 @@ fn hash_join(left: Table, right: Table, spec: Join) -> Table fails { Invalid } {
             let out = row.clone()
             for cell in right.rows[j].cells { out.cells.push(cell.clone()) }
             result.rows.push(move out)
-            j = links[j]
+            j = index.links[j]
         }
     }
-    result
 }
