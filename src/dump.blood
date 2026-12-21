@@ -1,0 +1,55 @@
+namespace quarry
+
+fn sql_literal(v: Value) -> str {
+    if v.kind == "null" { return "NULL" }
+    if v.kind == "integer" { return "${v.number}" }
+    let text = v.text.replace("'", "''")
+    "'$text'"
+}
+
+fn sql_column(c: Column) -> str {
+    let name = encode(c.name, true)
+    let out = "$name ${c.kind}"
+    if c.primary { out.push(" PRIMARY KEY") }
+    else {
+        if c.required { out.push(" NOT NULL") }
+        if c.unique { out.push(" UNIQUE") }
+    }
+    out
+}
+
+fn sql_dump(db: Database) -> str {
+    let out = "BEGIN;\n"
+    for t in db.tables {
+        let name = encode(t.name, true)
+        out.push("CREATE TABLE $name (")
+        for i in 0..t.columns.len() {
+            if i > 0 { out.push(", ") }
+            out.push(sql_column(t.columns[i]))
+        }
+        out.push(");\n")
+        if t.rows.len() > 0 {
+            out.push("INSERT INTO $name VALUES\n")
+            for i in 0..t.rows.len() {
+                if i > 0 { out.push(",\n") }
+                out.push("  (")
+                let row = t.rows[i]
+                for j in 0..row.cells.len() {
+                    if j > 0 { out.push(", ") }
+                    out.push(sql_literal(row.cells[j]))
+                }
+                out.push(")")
+            }
+            out.push(";\n")
+        }
+        for c in t.columns {
+            if c.index_name != "" {
+                let idx = encode(c.index_name, true)
+                let field = encode(c.name, true)
+                out.push("CREATE INDEX $idx ON $name ($field);\n")
+            }
+        }
+    }
+    out.push("COMMIT;")
+    out
+}
