@@ -19,3 +19,6 @@ run = "transfusion run --"
 
 [tasks.oracle]
 run = "python tools/oracle.py"
+
+[tasks.recovery]
+run = "python tools/recovery.py"
