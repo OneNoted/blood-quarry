@@ -3,6 +3,12 @@ namespace quarry
 fn report(mut p: Parser, db: Database) -> str fails { Invalid } {
     if take(mut p, "show") {
         if take(mut p, "tables") { return tables(db) }
+        if take(mut p, "references") { return references(db) }
+        if take(mut p, "create") {
+            require(mut p, "table")?
+            let i = lookup(db, name(mut p)?)?
+            return create_sql(db.tables[i])
+        }
         require(mut p, "indexes")?
         return indexes(db)
     }
@@ -48,6 +54,21 @@ fn describe(t: Table) -> str {
     for c in t.columns {
         let col = export_value(string_value(c.name))
         out.push("\n$col,${c.kind},${c.required},${c.unique},${c.primary}")
+    }
+    out
+}
+
+fn references(db: Database) -> str {
+    let out = "table,column,parent,key"
+    for t in db.tables {
+        for c in t.columns {
+            if c.parent == "" { continue }
+            let source = export_value(string_value(t.name))
+            let field = export_value(string_value(c.name))
+            let target = export_value(string_value(c.parent))
+            let key = export_value(string_value(c.parent_key))
+            out.push("\n$source,$field,$target,$key")
+        }
     }
     out
 }

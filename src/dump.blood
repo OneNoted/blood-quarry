@@ -29,12 +29,8 @@ fn sql_dump(db: Database) -> str {
     let out = "BEGIN;\n"
     for t in db.tables {
         let name = encode(t.name, true)
-        out.push("CREATE TABLE $name (")
-        for i in 0..t.columns.len() {
-            if i > 0 { out.push(", ") }
-            out.push(sql_column(t.columns[i]))
-        }
-        out.push(");\n")
+        out.push(create_sql(t))
+        out.push("\n")
         if t.rows.len() > 0 {
             out.push("INSERT INTO $name VALUES\n")
             for i in 0..t.rows.len() {
@@ -59,5 +55,16 @@ fn sql_dump(db: Database) -> str {
         }
     }
     out.push("COMMIT;")
+    out
+}
+
+fn create_sql(t: Table) -> str {
+    let name = encode(t.name, true)
+    let out = "CREATE TABLE $name ("
+    for i in 0..t.columns.len() {
+        if i > 0 { out.push(", ") }
+        out.push(sql_column(t.columns[i]))
+    }
+    out.push(");")
     out
 }

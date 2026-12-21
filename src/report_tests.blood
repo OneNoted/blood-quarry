@@ -12,3 +12,10 @@ test "metadata output quotes names with delimiters" {
     assert memory("$sql show indexes")? == "table,column,index,kind\n\"a,b\",\"1\",,unique"
     assert (memory("describe missing") ?? "") == ""
 }
+
+test "reference reports follow renames and create SQL is replayable" {
+    let sql = "$LINKS alter table p rename to \"master,t\";"
+    assert memory("$sql show references")? == "table,column,parent,key\nc,id,\"master,t\",id"
+    let ddl = memory("$sql show create table c")?
+    assert memory("$sql drop table c; $ddl show references")? == "table,column,parent,key\nc,id,\"master,t\",id"
+}
