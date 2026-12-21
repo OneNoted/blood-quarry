@@ -1,6 +1,6 @@
 namespace quarry
 
-struct Order { name: str = "", slot: u64 = 0, descending: bool = false }
+struct Order { name: str = "", slot: u64 = 0, descending: bool = false, nulls_first: bool = true }
 
 fn order_by(mut p: Parser) -> Vec<Order> fails { Invalid } {
     require(mut p, "by")?
@@ -16,6 +16,11 @@ fn order_by(mut p: Parser) -> Vec<Order> fails { Invalid } {
         }
         key.descending = take(mut p, "desc")
         if !key.descending { let _ = take(mut p, "asc") }
+        key.nulls_first = !key.descending
+        if take(mut p, "nulls") {
+            key.nulls_first = take(mut p, "first")
+            if !key.nulls_first { require(mut p, "last")? }
+        }
         keys.push(move key)
         if !take(mut p, ",") { break }
     }
@@ -34,6 +39,9 @@ fn sort_slots(mut keys: Vec<Order>, columns: Vec<Column>) fails { Invalid } {
 
 fn earlier(a: Row, b: Row, keys: Vec<Order>) -> bool {
     for key in keys {
+        let missing_a = a.cells[key.slot].kind == "null"
+        let missing_b = b.cells[key.slot].kind == "null"
+        if missing_a != missing_b { return missing_a == key.nulls_first }
         let cmp = compare(a.cells[key.slot], b.cells[key.slot])
         if cmp != 0 { return (cmp > 0) == key.descending }
     }

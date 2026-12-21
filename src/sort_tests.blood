@@ -19,3 +19,10 @@ test "offset skips distinct rows after sorting or in file order" {
     assert run_query("select n from t order by n limit 1 offset 18446744073709551615",s)? == "n"
     assert run_query("select count(*) as n from t limit 1 offset 1",s)? == "n"
 }
+
+test "null placement is independent of direction" {
+    let s = "n,i\n3,1\n,2\n,3\n2,4"
+    assert run_query("select * from t order by n nulls last,i desc",s)? == "n,i\n2,4\n3,1\n,3\n,2"
+    assert run_query("select * from t order by n desc nulls first",s)? == "n,i\n,2\n,3\n3,1\n2,4"
+    assert (run_query("select * from t order by n nulls",s) ?? "") == ""
+}
