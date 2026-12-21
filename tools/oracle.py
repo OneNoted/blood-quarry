@@ -88,6 +88,42 @@ def indexed(db, directory, queries):
     print("Verified bulk imports, indexed queries and materialized reports")
 
 
+def constraints(root):
+    db = sqlite3.connect(":memory:")
+    db.execute("pragma foreign_keys=on")
+    path = root / "dispatch.qdb"
+    setup = Path("examples/dispatch.sql")
+    ddl = setup.read_text().replace("REFERENCES teams(id)", "REFERENCES teams(id) DEFERRABLE INITIALLY DEFERRED")
+    db.executescript(ddl)
+    cli = ["transfusion", "run", "--"]
+    subprocess.check_output([*cli, "file", path, setup], timeout=30)
+    query = "select id,owner,priority,status from tickets order by id"
+    check(db, query, database=path)
+    before = path.read_bytes()
+    for sql in [
+        "insert into tickets(id,owner) values(20,99)",
+        "delete from teams where id=2",
+        "update tickets set priority=0 where id=10",
+        "insert into tickets(id,priority) values(14,null)",
+    ]:
+        try:
+            db.executescript(sql)
+        except sqlite3.IntegrityError:
+            db.rollback()
+        else:
+            raise AssertionError(("SQLite accepted invalid data", sql))
+        proc = subprocess.run([*cli, "db", path, sql], capture_output=True, timeout=30)
+        if proc.returncode != 2 or not proc.stderr or path.read_bytes() != before:
+            raise AssertionError((sql, proc))
+    dump = root / "backup.sql"
+    dump.write_bytes(subprocess.check_output([*cli, "dump", path], timeout=30))
+    copy = root / "copy.qdb"
+    subprocess.check_output([*cli, "file", copy, dump], timeout=30)
+    if path.read_bytes() != copy.read_bytes():
+        raise AssertionError("schema or values changed during replay")
+    print("Verified foreign keys, defaults, checks and logical backup")
+
+
 def main():
     rng = random.Random(231)
     names = [None, "Å", 'a"b', "c,d", "y\nx", "lower", "two words"]
@@ -95,6 +131,7 @@ def main():
     db = sqlite3.connect(":memory:")
     with tempfile.TemporaryDirectory() as dirname:
         warehouse(Path(dirname))
+        constraints(Path(dirname))
         path = Path(dirname) / "items.csv"
         fixture(db, path, "items", ["id", "name", "n"], rows)
         queries = [
