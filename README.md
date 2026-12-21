@@ -75,7 +75,7 @@ mise run run -- db stock.qdb "select * from stock"
 mise run run -- memory "create table t(n integer); insert into t values(3); select * from t"
 ```
 
-Start with a fresh path for the warehouse example. Read the [0.2.0 release notes](docs/releases/v0.2.0.md) for transaction boundaries, schema constraints, lock handling and recovery limits.
+Start with a fresh path for the warehouse example. Read the [0.2.0 release notes](docs/releases/v0.2.0.md) for transaction boundaries and schema constraints.
 
 ## Import and inspect CSV data
 
@@ -95,6 +95,10 @@ mise run run -- file board.qdb examples/leaderboard.sql
 ```
 
 The [leaderboard](examples/leaderboard.sql) compares regional totals with LAG and DENSE_RANK. See the [0.4.0 release notes](docs/releases/v0.4.0.md) for partitions, WITH queries and set operators.
+
+## Storage and recovery
+
+Use `read PATH SQL` for lock-free reports and `integrity PATH` to validate the entire database. Keep the empty `.lock` file beside the database. See [0.5.0 storage and upgrade notes](docs/releases/v0.5.0.md) before writing an older snapshot. Run `mise run recovery` on Linux for real-process interruption and checksum checks.
 
 ## Scope
 
