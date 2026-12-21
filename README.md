@@ -67,8 +67,18 @@ Sam,1,8
 - GROUP BY accepts one or more columns. COUNT(*) counts rows. COUNT(expression), SUM, MIN and MAX skip nulls. SUM needs integers. Every selected column outside an aggregate must be grouped.
 - ORDER BY takes output names or positions starting at one. Ascending order puts nulls first, then integers, then text. Descending order reverses this. Ties keep input order.
 
+## Store tables
+
+```sh
+mise run run -- file stock.qdb examples/warehouse.sql
+mise run run -- db stock.qdb "select * from stock"
+mise run run -- memory "create table t(n integer); insert into t values(3); select * from t"
+```
+
+Start with a fresh path for the warehouse example. Read the [0.2.0 release notes](docs/releases/v0.2.0.md) for transaction boundaries, schema constraints, lock handling and recovery limits.
+
 ## Scope
 
-Quarry runs one read-only query at a time. It holds inputs, joins and sorted results in memory. Start with small extracts, especially if both sides of a join contain repeated keys. Errors go to stderr with exit status 1 for I/O and 2 for invalid data or queries.
+CSV mode runs one read-only query at a time. It holds inputs, joins and sorted results in memory. Start with small extracts, especially if both sides of a join contain repeated keys. Errors go to stderr with exit status 1 for I/O and 2 for invalid data or queries.
 
 `mise run oracle` compares the CLI with Python's SQLite on the shared SQL subset. The generated inputs include missing cells, multiline fields, Unicode, duplicate keys and mixed signs.
