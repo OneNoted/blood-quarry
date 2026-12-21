@@ -34,3 +34,20 @@ test "reopening a multi-buffer row leaves an unrelated orphan alone" {
         assert std.sys.Fs.read_text(orphan)? == "incomplete"
     }
 }
+
+test "read only accepts reports without opening a lock file" {
+    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
+        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let path = "$dir/test.qdb"
+        assert (read_only(path,"show tables") ?? "missing") == "missing"
+        assert !std.sys.Fs.exists(path)?
+        let db = Database {}
+        let _ = script(mut db, PAIRS)?
+        publish(path,snapshot(db))?
+        assert read_only(path,"show tables; select count(*) as n from t")? == "table,columns,rows\nt,2,3\nn\n3"
+        assert (read_only(path,"show tables;delete from t") ?? "error") == "error"
+        assert !std.sys.Fs.exists("$path.lock")?
+        assert std.sys.Fs.read_text(path)? == snapshot(db)
+    }
+}

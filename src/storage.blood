@@ -14,8 +14,7 @@ fn store(path: str, op: Operation) -> str needs { std.sys.Fs } fails { Invalid, 
     let db = Database {}
     let previous = ""
     if std.sys.Fs.exists(path)? {
-        if !(std.sys.Fs.stat(path)?.kind is .File) { fail Invalid { why: "expected a regular database file" } }
-        previous = std.sys.Fs.read_text(path)?
+        previous = read_snapshot(path)?
         db = restore(previous)?
     }
     let result = ""
@@ -49,4 +48,22 @@ fn publish(path: str, data: str) needs { std.sys.Fs } fails { Invalid, std.sys.I
     if std.sys.Fs.read_text(staged)? != data { fail Invalid { why: "snapshot write failed" } }
     std.sys.Fs.rename(staged, path)?
     std.sys.Fs.sync(dir, .Stable)?
+}
+
+fn read_snapshot(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if !(std.sys.Fs.stat(path)?.kind is .File) { fail Invalid { why: "expected a regular database file" } }
+    std.sys.Fs.read_text(path)?
+}
+
+fn read_only(path: str, sql: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let db = restore(read_snapshot(path)?)?
+    let p = Parser { tokens: lex(sql)? }
+    let out = ""
+    while p.tokens[p.pos].kind != "end" {
+        if take(mut p, ";") { continue }
+        if out != "" { out.push("\n") }
+        out.push(report(mut p, db)?)
+        if p.tokens[p.pos].kind != "end" { require(mut p, ";")? }
+    }
+    out
 }

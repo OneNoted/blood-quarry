@@ -1,6 +1,6 @@
 namespace quarry
 
-const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE\n       quarry memory SQL\n       quarry db PATH SQL\n       quarry file PATH SCRIPT\n       quarry import PATH TABLE CSV"
+const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE\n       quarry memory SQL\n       quarry db PATH SQL\n       quarry read PATH SQL\n       quarry file PATH SCRIPT\n       quarry import PATH TABLE CSV"
 
 pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc } {
@@ -14,6 +14,12 @@ pub fn main() -> u8 {
                 if args.len() != 4 || args[3] == "" { fail Invalid { why: USAGE } }
                 let op = Operation { source: args[2].clone(), file: args[3].clone() }
                 std.sys.Stdio.println(store(args[1], op)?)
+                return 0
+            }
+            if args.len() > 0 && args[0] == "read" {
+                if args.len() != 3 { fail Invalid { why: USAGE } }
+                let out = read_only(args[1], args[2])?
+                if out != "" { std.sys.Stdio.println(out) }
                 return 0
             }
             if args.len() > 0 && (args[0] == "db" || args[0] == "file") {
