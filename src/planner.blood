@@ -1,0 +1,33 @@
+namespace quarry
+
+struct Access {
+    index: u64 = NONE
+    next: u64 = 0
+}
+
+fn plan_access(q: Query, t: Table) -> Access {
+    if q.filter == NONE || t.indexes.len() == 0 { return Access {} }
+    let id = q.filter
+    while q.nodes[id].op == "and" { id = q.nodes[id].left }
+    let e = q.nodes[id]
+    if e.op != "=" { return Access {} }
+    let col = e.left
+    let val = e.right
+    if q.nodes[col].op == "literal" { col = e.right; val = e.left }
+    if q.nodes[col].op != "column" || q.nodes[val].op != "literal" { return Access {} }
+    let slot = q.nodes[col].slot
+    let value = q.nodes[val].literal
+    if id != q.filter && (!t.columns[slot].required || value.kind == "null") { return Access {} }
+    let i = index_for(t, slot)
+    if i == NONE { return Access {} }
+    let found = t.indexes[i].heads.get(key_part(value)) ?? NONE
+    Access { index: i, next: found }
+}
+
+fn advance(mut access: Access, t: Table) -> u64 {
+    let i = access.next
+    if i >= t.rows.len() { return NONE }
+    if access.index == NONE { access.next += 1 }
+    else { access.next = t.indexes[access.index].links[i] }
+    i
+}

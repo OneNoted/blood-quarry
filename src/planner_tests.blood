@@ -1,0 +1,23 @@
+namespace quarry
+
+test "equality lookup visits matching duplicate chain only" {
+    let db = Database {}
+    let _ = script(mut db, "$PAIRS create index idx on t(b);insert into t values(4,2)")?
+    let q = parse("select a from t where 2=b")?
+    let t = db.tables[0]
+    bind(mut q, t.columns)?
+    let path = plan_access(q, t)
+    assert path.index == index_for(t,1)
+    assert advance(mut path,t) == 0
+    assert advance(mut path,t) == 3
+    assert advance(mut path,t) == NONE
+}
+
+test "index probes retain residual predicates and type identity" {
+    let sql = "$PAIRS create index idx on t(b);"
+    assert memory("$sql select * from t where a=2 and b>1")? == "a,b"
+    assert memory("$sql select a from t where b='1'")? == "a"
+    assert memory("$sql select a from t where b=null")? == "a"
+    assert memory("$sql select a from t where a=1 or b=1")? == "a\n1\n2"
+    assert (memory("$sql select a from t where b=9 and 'bad'") ?? "error") == "error"
+}

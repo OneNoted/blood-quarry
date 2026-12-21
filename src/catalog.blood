@@ -60,7 +60,9 @@ fn create_table(mut p: Parser, mut db: Database) fails { Invalid } {
 }
 
 fn query_table(db: Database, mut q: Query) -> Table fails { Invalid } {
-    let input = db.tables[lookup(db, q.source)?].clone()
+    let source = lookup(db, q.source)?
+    if q.joins.len() == 0 { return execute(mut q, db.tables[source])? }
+    let input = db.tables[source].clone()
     for spec in q.joins {
         let right = lookup(db, spec.source)?
         input = hash_join(input, db.tables[right], spec)?
