@@ -1,11 +1,15 @@
 namespace quarry
 
-struct Join { source: str, a: Expr, b: Expr }
+struct Join { preserve: bool, source: str, a: Expr, b: Expr }
 
 fn joins(mut p: Parser) -> Vec<Join> fails { Invalid } {
     let list: Vec<Join> = []
     loop {
-        if take(mut p, "inner") { require(mut p, "join")? }
+        let preserve = take(mut p, "left")
+        if preserve {
+            let _ = take(mut p, "outer")
+            require(mut p, "join")?
+        } else if take(mut p, "inner") { require(mut p, "join")? }
         else if !take(mut p, "join") { break }
         let source = name(mut p)?
         require(mut p, "on")?
@@ -13,7 +17,7 @@ fn joins(mut p: Parser) -> Vec<Join> fails { Invalid } {
         require(mut p, "=")?
         let b = reference(mut p)?
         if a.op != "column" || b.op != "column" { fail Invalid { why: "expected columns in ON" } }
-        list.push(Join { source: move source, a: move a, b: move b })
+        list.push(Join { preserve: preserve, source: move source, a: move a, b: move b })
     }
     list
 }
@@ -44,6 +48,11 @@ fn hash_join(left: Table, right: Table, spec: Join) -> Table fails { Invalid } {
     }
     for row in left.rows {
         let j = heads.get(key_part(row.cells[a])) ?? NONE
+        if j == NONE && spec.preserve {
+            let out = row.clone()
+            for col in right.columns { out.cells.push(Value {}) }
+            result.rows.push(move out)
+        }
         while j != NONE {
             let out = row.clone()
             for cell in right.rows[j].cells { out.cells.push(cell.clone()) }

@@ -19,3 +19,13 @@ test "join errors with empty input" {
         assert (paired(s,"id","id") ?? "") == ""
     }
 }
+
+test "left outer join counts matches and keeps null keys" {
+    let sql = "select a.id,count(b.id) as matches from a left outer join b on a.id=b.id group by a.id"
+    assert paired(sql,"id\n1\n2\n\n","id\n1\n1\n\n")? == "id,matches\n1,2\n2,0\n,0"
+}
+
+test "anti join via is null handles empty right input" {
+    let sql = "select a.* from a left join b on a.id=b.id where b.id is null"
+    assert paired(sql,"id\n1\n2","id")? == "id\n1\n2"
+}
