@@ -96,3 +96,19 @@ fn backup(source: str, target: str) -> str needs { std.sys.Fs } fails { Invalid,
     publish_snapshot(target, data, true)?
     summary
 }
+
+fn upgrade(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let guard = writer_lock(path)?
+    defer { let _ = try std.sys.Fs.close(move guard) }
+    let file = read_snapshot(path)?
+    if file.starts_with(PAGE_FORMAT) { return integrity(file, false)? }
+    let data = unpack(file)?
+    let upgraded = pack(data)
+    let summary = integrity(upgraded, false)?
+    let destination = "$path.legacy"
+    let legacy = writer_lock(destination)?
+    defer { let _ = try std.sys.Fs.close(move legacy) }
+    publish_snapshot(destination, file, true)?
+    publish(path, upgraded)?
+    summary
+}

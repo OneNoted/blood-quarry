@@ -41,3 +41,24 @@ test "integrity checks the schema after byte verification" {
     let invalid = pack(body.replace("row,2,1","row,1,1"))
     assert (integrity(invalid,false) ?? "error") == "error"
 }
+
+test "upgrade preserves original bytes and refuses backup collisions" {
+    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
+        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let path = "$dir/test.qdb"
+        let db = Database {}
+        let _ = script(mut db, PAIRS)?
+        let data = snapshot(db)
+        publish(path,data)?
+        publish("$path.legacy","keep")?
+        assert (upgrade(path) ?? "error") == "error"
+        assert read_snapshot(path)? == data
+        assert read_snapshot("$path.legacy")? == "keep"
+        std.sys.Fs.remove("$path.legacy")?
+        let summary = upgrade(path)?
+        assert upgrade(path)? == summary
+        assert read_snapshot("$path.legacy")? == data
+        assert read_snapshot(path)? == pack(data)
+    }
+}
