@@ -12,6 +12,10 @@ fn drop_table(mut db: Database, source: str) fails { Invalid } {
 fn alter_table(mut p: Parser, mut db: Database) fails { Invalid } {
     require(mut p, "table")?
     let i = lookup(db, name(mut p)?)?
+    if take(mut p, "alter") {
+        alter_column(mut p, mut db.tables[i])?
+        return
+    }
     if take(mut p, "add") {
         let _ = take(mut p, "column")
         let col = declaration(mut p, db.tables[i].name)?
@@ -73,5 +77,24 @@ fn drop_column(mut t: Table, col: str) fails { Invalid } {
         t.rows[i] = move row
     }
     t.columns = move columns
+    rebuild(mut t)?
+}
+
+fn alter_column(mut p: Parser, mut t: Table) fails { Invalid } {
+    require(mut p, "column")?
+    let col = name(mut p)?
+    let slot = resolve(Expr { op: "column", name: col.clone() }, t.columns)?
+    let setting = take(mut p, "set")
+    if !setting { require(mut p, "drop")? }
+    if take(mut p, "default") {
+        t.columns[slot].has_default = setting
+        t.columns[slot].fallback = if setting { default_value(mut p)? } else { Value {} }
+    } else {
+        require(mut p, "not")?
+        require(mut p, "null")?
+        if !setting && t.columns[slot].primary { fail Invalid { why: "primary keys require NOT NULL" } }
+        t.columns[slot].required = setting
+    }
+    validate_schema(t)?
     rebuild(mut t)?
 }

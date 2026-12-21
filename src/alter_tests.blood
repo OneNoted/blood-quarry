@@ -25,3 +25,18 @@ test "invalid schema changes are rejected before publication" {
     }
     assert (memory("create table t(a text);alter table t drop column a") ?? "error") == "error"
 }
+
+test "default changes apply to future inserts only" {
+    let sql = "$PAIRS alter table t alter column b set default 9;insert into t(a) values(4);"
+    let drop = "alter table t alter column b drop default;insert into t(a) values(5);"
+    assert memory("$sql $drop select * from t where a>=3")? == "a,b\n3,\n4,9\n5,"
+}
+
+test "tightening nullability validates existing rows" {
+    let action = "alter table t alter column b set not null"
+    assert (memory("$PAIRS $action") ?? "error") == "error"
+    assert (memory("$PAIRS alter table t alter column a drop not null") ?? "error") == "error"
+    let sql = "$PAIRS update t set b=0 where b is null;$action;"
+    assert (memory("$sql insert into t(a) values(4)") ?? "error") == "error"
+    assert memory("$sql alter table t alter column b drop not null;insert into t(a) values(4)")? == ""
+}
