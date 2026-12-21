@@ -37,6 +37,7 @@ fn alter_table(mut p: Parser, mut db: Database) fails { Invalid } {
         let source = db.tables[i].name.clone()
         rename_references(mut db, source, before, after)
         db.tables[i].columns[slot].name = move after
+        let _ = compile_checks(db.tables[i].columns)?
         return
     }
     require(mut p, "to")?

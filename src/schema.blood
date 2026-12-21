@@ -28,6 +28,9 @@ fn declaration(mut p: Parser, source: str) -> Column fails { Invalid } {
         } else if take(mut p, "not") {
             require(mut p, "null")?
             field.required = true
+        } else if take(mut p, "check") {
+            if field.check_sql != "" { fail Invalid { why: "duplicate CHECK" } }
+            field.check_sql = read_check(mut p)?
         } else if take(mut p, "references") {
             if field.parent != "" { fail Invalid { why: "duplicate REFERENCES" } }
             field.parent = name(mut p)?

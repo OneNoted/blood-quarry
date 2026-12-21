@@ -27,7 +27,11 @@ fn build_index(t: Table, slot: u64) -> Index fails { Invalid } {
 }
 
 fn rebuild(mut t: Table) fails { Invalid } {
-    for row in t.rows { validate_row(t, row)? }
+    let checks = compile_checks(t.columns)?
+    for row in t.rows {
+        validate_row(t, row)?
+        enforce_checks(row, checks)?
+    }
     let indexes: Vec<Index> = []
     for i in 0..t.columns.len() {
         if t.columns[i].unique || t.columns[i].index_name != "" { indexes.push(build_index(t, i)?) }

@@ -1,0 +1,53 @@
+namespace quarry
+
+struct Check {
+    column: str
+    query: Query
+}
+
+fn read_check(mut p: Parser) -> str fails { Invalid } {
+    require(mut p, "(")?
+    let start = p.pos
+    let q = Query {}
+    let _ = expression(mut p, mut q, 1, 0)?
+    let end = p.pos
+    require(mut p, ")")?
+    let text = ""
+    for i in start..end {
+        let t = p.tokens[i]
+        if i != start { text.push(" ") }
+        if t.kind == "string" { text.push(sql_literal(string_value(t.text))) }
+        else if t.kind == "identifier" { text.push(encode(t.text, true)) }
+        else { text.push(t.text) }
+    }
+    text
+}
+
+fn compile_checks(columns: Vec<Column>) -> Vec<Check> fails { Invalid } {
+    let checks: Vec<Check> = []
+    for c in columns {
+        if c.check_sql == "" { continue }
+        let p = Parser { tokens: lex(c.check_sql)? }
+        let q = Query {}
+        let root = expression(mut p, mut q, 1, 0)?
+        if p.tokens[p.pos].kind != "end" { fail expected(p, "end of constraint") }
+        check_depth(q.nodes)?
+        if grouped(q) || q.windows.len() != 0 { fail Invalid { why: "CHECK needs a row expression" } }
+        for e in q.nodes {
+            if e.source != "" { fail Invalid { why: "use unqualified columns in CHECK" } }
+        }
+        bind(mut q, columns)?
+        q.filter = root
+        checks.push(Check { column: c.name.clone(), query: move q })
+    }
+    checks
+}
+
+fn enforce_checks(row: Row, checks: Vec<Check>) fails { Invalid } {
+    for check in checks {
+        let value = evaluate(check.query, check.query.filter, row)?
+        if value.kind != "null" && !predicate(value)? {
+            fail Invalid { why: "CHECK failed on ${check.column}" }
+        }
+    }
+}

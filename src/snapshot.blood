@@ -11,6 +11,10 @@ fn snapshot(db: Database) -> str {
             let field = encode(c.name, true)
             out.push("column,$field,${c.kind},${c.required},${c.unique},${c.primary}\n")
             if c.has_default { out.push("default,${export_value(c.fallback)}\n") }
+            if c.check_sql != "" {
+                let rule = encode(c.check_sql, true)
+                out.push("check,$rule\n")
+            }
             if c.parent != "" {
                 let parent = encode(c.parent, true)
                 let key = encode(c.parent_key, true)
@@ -78,6 +82,11 @@ fn restore(data: str) -> Database fails { Invalid } {
                 verify_record(records[i], "default", 2)?
                 col.has_default = true
                 col.fallback = decode(records[i].fields[1])
+                i += 1
+            }
+            if i < records.len() && records[i].fields[0].value == "check" {
+                verify_record(records[i], "check", 2)?
+                col.check_sql = records[i].fields[1].value.clone()
                 i += 1
             }
             if i < records.len() && records[i].fields[0].value == "reference" {
