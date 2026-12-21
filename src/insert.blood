@@ -51,11 +51,10 @@ fn insert(mut p: Parser, mut db: Database) fails { Invalid } {
     }
     loop {
         require(mut p, "(")?
-        let row = Row {}
-        for col in db.tables[index].columns { row.cells.push(Value {}) }
+        let row = defaults(candidate)
         for i in 0..cols.len() {
             if i != 0 { require(mut p, ",")? }
-            row.cells[cols[i]] = constant(mut p)?
+            if !take(mut p, "default") { row.cells[cols[i]] = constant(mut p)? }
         }
         require(mut p, ")")?
         candidate.rows.push(move row)
@@ -70,8 +69,7 @@ fn append_table(mut candidate: Table, positions: Vec<u64>, incoming: Table) fail
         fail Invalid { why: "target and source column counts differ" }
     }
     for raw in incoming.rows {
-        let row = Row {}
-        for col in candidate.columns { row.cells.push(Value {}) }
+        let row = defaults(candidate)
         for i in 0..positions.len() {
             row.cells[positions[i]] = raw.cells[i].clone()
         }

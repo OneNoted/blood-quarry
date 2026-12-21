@@ -10,6 +10,7 @@ fn sql_literal(v: Value) -> str {
 fn sql_column(c: Column) -> str {
     let name = encode(c.name, true)
     let out = "$name ${c.kind}"
+    if c.has_default { out.push(" DEFAULT ${sql_literal(c.fallback)}") }
     if c.primary { out.push(" PRIMARY KEY") }
     else {
         if c.required { out.push(" NOT NULL") }

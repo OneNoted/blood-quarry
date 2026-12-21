@@ -1,0 +1,44 @@
+namespace quarry
+
+fn default_value(mut p: Parser) -> Value fails { Invalid } {
+    if take(mut p, "null") { return Value {} }
+    if p.tokens[p.pos].kind == "string" {
+        let v = string_value(p.tokens[p.pos].text)
+        p.pos += 1
+        return v
+    }
+    let negative = take(mut p, "-")
+    let n = natural(mut p)?
+    if n > 9223372036854775807 { fail Invalid { why: "default integer out of range" } }
+    integer(if negative { -n.to_i64() } else { n.to_i64() })
+}
+
+fn declaration(mut p: Parser, source: str) -> Column fails { Invalid } {
+    let col = name(mut p)?
+    let kind = lower(name(mut p)?)
+    let field = Column { source: source.clone(), name: move col, kind: move kind }
+    loop {
+        if take(mut p, "primary") {
+            require(mut p, "key")?
+            field.primary = true
+            field.unique = true
+            field.required = true
+        } else if take(mut p, "unique") {
+            field.unique = true
+        } else if take(mut p, "not") {
+            require(mut p, "null")?
+            field.required = true
+        } else if take(mut p, "default") {
+            if field.has_default { fail Invalid { why: "duplicate DEFAULT" } }
+            field.has_default = true
+            field.fallback = default_value(mut p)?
+        } else { break }
+    }
+    field
+}
+
+fn defaults(t: Table) -> Row {
+    let row = Row {}
+    for c in t.columns { row.cells.push(c.fallback.clone()) }
+    row
+}

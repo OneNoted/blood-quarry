@@ -10,6 +10,7 @@ fn snapshot(db: Database) -> str {
         for c in t.columns {
             let field = encode(c.name, true)
             out.push("column,$field,${c.kind},${c.required},${c.unique},${c.primary}\n")
+            if c.has_default { out.push("default,${export_value(c.fallback)}\n") }
         }
         for row in t.rows {
             out.push("row")
@@ -67,8 +68,14 @@ fn restore(data: str) -> Database fails { Invalid } {
             if col.name == "" || (col.primary && (!col.unique || !col.required)) {
                 fail Invalid { why: "invalid column declaration" }
             }
-            t.columns.push(move col)
             i += 1
+            if i < records.len() && records[i].fields[0].value == "default" {
+                verify_record(records[i], "default", 2)?
+                col.has_default = true
+                col.fallback = decode(records[i].fields[1])
+                i += 1
+            }
+            t.columns.push(move col)
         }
         if rows > records.len() - i { fail Invalid { why: "truncated table" } }
         for j in 0..rows {

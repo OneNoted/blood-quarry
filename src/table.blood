@@ -8,6 +8,8 @@ struct Column {
     unique: bool = false
     primary: bool = false
     index_name: str = ""
+    fallback: Value = Value {}
+    has_default: bool = false
     ordered: bool = false
 }
 struct Row { cells: Vec<Value> = [] }
