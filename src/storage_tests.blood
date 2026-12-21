@@ -1,6 +1,6 @@
 namespace quarry
 
-test "published snapshot survives failures and rejects busy writers" {
+test "published snapshot survives failures and refuses legacy lock directories" {
     provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
         let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
         defer { let _ = try std.sys.Fs.remove_tree(dir) }
@@ -10,9 +10,27 @@ test "published snapshot survives failures and rejects busy writers" {
         assert (store(path,Operation { sql: "delete from t;select bad from t" }) ?? "error") == "error"
         assert std.sys.Fs.read_text(path)? == before
         assert store(path,Operation { sql: "select count(*) as n from t" })? == "n\n3"
+        assert std.sys.Fs.stat("$path.lock")?.len == 0
+        std.sys.Fs.remove("$path.lock")?
         std.sys.Fs.create_dir_mode("$path.lock",448)?
         assert (store(path,Operation { sql: "delete from t" }) ?? "busy") == "busy"
         assert std.sys.Fs.exists("$path.lock")?
         assert std.sys.Fs.read_text(path)? == before
+    }
+}
+
+test "reopening a multi-buffer row leaves an unrelated orphan alone" {
+    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
+        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let path = "$dir/test.qdb"
+        let text = "a,å\n"
+        for i in 0..14 { text = "$text$text" }
+        let sql = "create table t(v text);insert into t values('$text')"
+        let _ = store(path, Operation { sql: sql })?
+        let orphan = "$path.pending.0.0"
+        std.sys.Fs.write(orphan, std.text.to_bytes("incomplete"))?
+        assert store(path, Operation { sql: "select * from t" })? == "v\n\"${text}\""
+        assert std.sys.Fs.read_text(orphan)? == "incomplete"
     }
 }

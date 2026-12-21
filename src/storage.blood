@@ -4,8 +4,13 @@ struct Operation { sql: str = "", source: str = "", file: str = "" }
 
 fn store(path: str, op: Operation) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let lock = "$path.lock"
-    std.sys.Fs.create_dir_mode(lock, 448)?
-    defer { let _ = try std.sys.Fs.remove_tree(lock) }
+    if std.sys.Fs.exists(lock)? {
+        let meta = std.sys.Fs.stat(lock)?
+        if !(meta.kind is .File) || meta.len != 0 { fail Invalid { why: "unexpected lock file: $lock" } }
+    }
+    let guard = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(lock), .Append, 384)?
+    defer { let _ = try std.sys.Fs.close(move guard) }
+    std.sys.Fs.lock(guard, .Exclusive)?
     let db = Database {}
     let previous = ""
     if std.sys.Fs.exists(path)? {
@@ -21,12 +26,27 @@ fn store(path: str, op: Operation) -> str needs { std.sys.Fs } fails { Invalid, 
         result = script(mut db, op.sql)?
     }
     let data = snapshot(db)
-    if data != previous {
-        let staged = "$lock/snapshot"
-        std.sys.Fs.write(staged, std.text.to_bytes(data))?
-        std.sys.Fs.set_mode(staged, 384)?
-        if std.sys.Fs.read_text(staged)? != data { fail Invalid { why: "snapshot write failed" } }
-        std.sys.Fs.rename(staged, path)?
-    }
+    if data != previous { publish(path, data)? }
     result
+}
+
+fn publish(path: str, data: str) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let parent = std.path.parent(path) ?? "."
+    let dir = std.sys.Fs.open(if parent == "" { "." } else { parent.clone() }, .Read)?
+    defer { let _ = try std.sys.Fs.close(move dir) }
+    let seed = std.sys.Fs.temp_seed(path)
+    let staged = "$path.pending.${seed.0}.${seed.1}"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(staged), .CreateNew, 384)?
+    defer { let _ = try std.sys.Fs.remove(staged) }
+    try {
+        let bytes = std.text.to_bytes(data)
+        std.sys.Fs.write_all(fd, bytes.view_of())?
+        std.sys.Fs.sync(fd, .Stable)?
+    } catch {
+        e => { let _ = try std.sys.Fs.close(move fd); fail e },
+    }
+    std.sys.Fs.close(move fd)?
+    if std.sys.Fs.read_text(staged)? != data { fail Invalid { why: "snapshot write failed" } }
+    std.sys.Fs.rename(staged, path)?
+    std.sys.Fs.sync(dir, .Stable)?
 }
