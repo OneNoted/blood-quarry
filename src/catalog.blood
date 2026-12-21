@@ -12,23 +12,7 @@ fn lookup(db: Database, source: str) -> u64 fails { Invalid } {
 fn register(mut db: Database, t: Table) fails { Invalid } {
     let found = lookup(db, t.name) ?? NONE
     if found != NONE { fail Invalid { why: "table already exists: ${t.name}" } }
-    for i in 0..t.columns.len() {
-        let c = t.columns[i]
-        if c.has_default && c.kind != "any" && c.fallback.kind != "null" && c.kind != c.fallback.kind {
-            fail Invalid { why: "wrong default type for ${c.name}" }
-        }
-        if c.primary {
-            for j in 0..i {
-                if t.columns[j].primary { fail Invalid { why: "multiple primary keys" } }
-            }
-        }
-        if c.kind != "any" && c.kind != "integer" && c.kind != "text" {
-            fail Invalid { why: "unknown type: ${c.kind}" }
-        }
-        for j in 0..i {
-            if lower(t.columns[j].name) == lower(c.name) { fail Invalid { why: "duplicate column: ${c.name}" } }
-        }
-    }
+    validate_schema(t)?
     let stored = t.clone()
     rebuild(mut stored)?
     db.tables.push(move stored)

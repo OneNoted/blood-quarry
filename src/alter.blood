@@ -12,6 +12,17 @@ fn drop_table(mut db: Database, source: str) fails { Invalid } {
 fn alter_table(mut p: Parser, mut db: Database) fails { Invalid } {
     require(mut p, "table")?
     let i = lookup(db, name(mut p)?)?
+    if take(mut p, "add") {
+        let _ = take(mut p, "column")
+        let col = declaration(mut p, db.tables[i].name)?
+        add_column(mut db.tables[i], col)?
+        return
+    }
+    if take(mut p, "drop") {
+        require(mut p, "column")?
+        drop_column(mut db.tables[i], name(mut p)?)?
+        return
+    }
     require(mut p, "rename")?
     if take(mut p, "column") {
         let before = name(mut p)?
@@ -32,4 +43,30 @@ fn alter_table(mut p: Parser, mut db: Database) fails { Invalid } {
     if found != NONE && found != i { fail Invalid { why: "table already exists: $after" } }
     for j in 0..db.tables[i].columns.len() { db.tables[i].columns[j].source = after.clone() }
     db.tables[i].name = move after
+}
+
+fn add_column(mut t: Table, c: Column) fails { Invalid } {
+    t.columns.push(c.clone())
+    validate_schema(t)?
+    for i in 0..t.rows.len() { t.rows[i].cells.push(c.fallback.clone()) }
+    rebuild(mut t)?
+}
+
+fn drop_column(mut t: Table, col: str) fails { Invalid } {
+    let slot = resolve(Expr { op: "column", name: col.clone() }, t.columns)?
+    if t.columns.len() == 1 { fail Invalid { why: "cannot drop the only column" } }
+    if index_for(t, slot) != NONE { fail Invalid { why: "cannot drop indexed column: $col" } }
+    let columns: Vec<Column> = []
+    for i in 0..t.columns.len() {
+        if i != slot { columns.push(t.columns[i].clone()) }
+    }
+    for i in 0..t.rows.len() {
+        let row = Row {}
+        for j in 0..t.columns.len() {
+            if j != slot { row.cells.push(t.rows[i].cells[j].clone()) }
+        }
+        t.rows[i] = move row
+    }
+    t.columns = move columns
+    rebuild(mut t)?
 }

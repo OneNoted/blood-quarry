@@ -11,3 +11,17 @@ test "rename rejects collisions and missing sources" {
         assert (memory("$PAIRS $s") ?? "error") == "error"
     }
 }
+
+test "add column backfills and drop remaps surviving tree positions" {
+    let sql = "$PAIRS alter table t add column c integer default 4 not null;create index idx on t(c) using btree;"
+    let action = "alter table t drop column b;update t set c=6 where a=1;"
+    assert memory("$sql $action select * from t where c>4")? == "a,c\n1,6"
+    assert memory("$sql begin; $action rollback;select * from t where a=1")? == "a,b,c\n1,2,4"
+}
+
+test "invalid schema changes are rejected before publication" {
+    for s in ["add c text not null", "add c integer default 4 unique", "drop column a", "add A text"] {
+        assert (memory("$PAIRS alter table t $s") ?? "error") == "error"
+    }
+    assert (memory("create table t(a text);alter table t drop column a") ?? "error") == "error"
+}

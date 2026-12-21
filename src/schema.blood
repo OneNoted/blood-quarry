@@ -42,3 +42,23 @@ fn defaults(t: Table) -> Row {
     for c in t.columns { row.cells.push(c.fallback.clone()) }
     row
 }
+
+fn validate_schema(t: Table) fails { Invalid } {
+    for i in 0..t.columns.len() {
+        let c = t.columns[i]
+        if c.has_default && c.kind != "any" && c.fallback.kind != "null" && c.kind != c.fallback.kind {
+            fail Invalid { why: "wrong default type for ${c.name}" }
+        }
+        if c.primary {
+            for j in 0..i {
+                if t.columns[j].primary { fail Invalid { why: "multiple primary keys" } }
+            }
+        }
+        if c.kind != "any" && c.kind != "integer" && c.kind != "text" {
+            fail Invalid { why: "unknown type: ${c.kind}" }
+        }
+        for j in 0..i {
+            if lower(t.columns[j].name) == lower(c.name) { fail Invalid { why: "duplicate column: ${c.name}" } }
+        }
+    }
+}
