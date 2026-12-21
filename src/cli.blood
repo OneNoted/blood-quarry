@@ -1,0 +1,50 @@
+namespace quarry
+
+const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE\n       quarry memory SQL\n       quarry db PATH SQL\n       quarry read PATH SQL\n       quarry json|jsonl PATH SQL\n       quarry integrity|pages PATH\n       quarry dump PATH\n       quarry backup PATH NEW_PATH\n       quarry upgrade PATH\n       quarry file PATH SCRIPT\n       quarry import PATH TABLE CSV"
+
+fn command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if args.len() == 1 && args[0] == "--help" { return USAGE }
+    if args.len() < 2 { fail Invalid { why: USAGE } }
+    let mode = args[0]
+    let path = args[1]
+    if mode == "import" {
+        if args.len() != 4 || args[3] == "" { fail Invalid { why: USAGE } }
+        return store(path, Operation { source: args[2].clone(), file: args[3].clone() })?
+    }
+    if mode == "db" || mode == "file" || mode == "read" || mode == "backup" || mode == "json" || mode == "jsonl" {
+        if args.len() != 3 { fail Invalid { why: USAGE } }
+        if mode == "backup" { return backup(path, args[2])? }
+        if mode == "read" { return read_only(path, args[2])? }
+        if mode == "json" || mode == "jsonl" {
+            let db = deserialize(read_snapshot(path)?)?
+            return json(query(db, args[2])?, mode == "jsonl")?
+        }
+        let sql = if mode == "db" { args[2].clone() } else { std.sys.Fs.read_text(args[2])? }
+        return store(path, Operation { sql: move sql })?
+    }
+    if mode == "upgrade" || mode == "dump" || mode == "integrity" || mode == "pages" || mode == "memory" || mode == "normalize" || mode == "profile" {
+        if args.len() != 2 { fail Invalid { why: USAGE } }
+        if mode == "upgrade" { return upgrade(path)? }
+        if mode == "dump" { return sql_dump(deserialize(read_snapshot(path)?)?) }
+        if mode == "memory" {
+            let db = Database {}
+            return script(mut db, path)?
+        }
+        if mode == "profile" { return profile(table(path, std.sys.Fs.read_text(path)?)?) }
+        if mode == "normalize" {
+            let rows = csv(std.sys.Fs.read_text(path)?)?
+            let out = ""
+            for row in rows { out.push(render(row)); out.push("\n") }
+            return out
+        }
+        return integrity(read_snapshot(path)?, mode == "pages")?
+    }
+    let q = parse(mode)?
+    if args.len() != q.joins.len() + 2 { fail Invalid { why: "supply one file per source in query order" } }
+    let input = table(q.source, std.sys.Fs.read_text(path)?)?
+    for i in 0..q.joins.len() {
+        let right = table(q.joins[i].source, std.sys.Fs.read_text(args[i + 2])?)?
+        input = hash_join(input, right, q.joins[i])?
+    }
+    output(execute(mut q, input)?)
+}

@@ -1,86 +1,15 @@
 namespace quarry
 
-const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE\n       quarry memory SQL\n       quarry db PATH SQL\n       quarry read PATH SQL\n       quarry json|jsonl PATH SQL\n       quarry integrity|pages PATH\n       quarry dump PATH\n       quarry backup PATH NEW_PATH\n       quarry upgrade PATH\n       quarry file PATH SCRIPT\n       quarry import PATH TABLE CSV"
-
 pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc } {
-        let args = std.os.args()
-        if args.len() == 1 && args[0] == "--help" {
-            std.sys.Stdio.println(USAGE)
-            return 0
-        }
         try {
-            if args.len() > 0 && args[0] == "import" {
-                if args.len() != 4 || args[3] == "" { fail Invalid { why: USAGE } }
-                let op = Operation { source: args[2].clone(), file: args[3].clone() }
-                std.sys.Stdio.println(store(args[1], op)?)
-                return 0
+            let args = std.os.args()
+            let out = command(args)?
+            if out != "" {
+                if args[0] != "normalize" { out.push("\n") }
+                let bytes = std.text.to_bytes(out)
+                std.sys.Stdio.write_out(bytes.view_of())?
             }
-            if args.len() > 0 && args[0] == "upgrade" {
-                if args.len() != 2 { fail Invalid { why: USAGE } }
-                std.sys.Stdio.println(upgrade(args[1])?)
-                return 0
-            }
-            if args.len() > 0 && args[0] == "backup" {
-                if args.len() != 3 { fail Invalid { why: USAGE } }
-                std.sys.Stdio.println(backup(args[1], args[2])?)
-                return 0
-            }
-            if args.len() > 0 && args[0] == "dump" {
-                if args.len() != 2 { fail Invalid { why: USAGE } }
-                std.sys.Stdio.println(sql_dump(restore(unpack(read_snapshot(args[1])?)?)?))
-                return 0
-            }
-            if args.len() > 0 && (args[0] == "integrity" || args[0] == "pages") {
-                if args.len() != 2 { fail Invalid { why: USAGE } }
-                std.sys.Stdio.println(integrity(read_snapshot(args[1])?, args[0] == "pages")?)
-                return 0
-            }
-            if args.len() > 0 && (args[0] == "json" || args[0] == "jsonl") {
-                if args.len() != 3 { fail Invalid { why: USAGE } }
-                let db = deserialize(read_snapshot(args[1])?)?
-                let out = json(query(db, args[2])?, args[0] == "jsonl")?
-                if out != "" { std.sys.Stdio.println(out) }
-                return 0
-            }
-            if args.len() > 0 && args[0] == "read" {
-                if args.len() != 3 { fail Invalid { why: USAGE } }
-                let out = read_only(args[1], args[2])?
-                if out != "" { std.sys.Stdio.println(out) }
-                return 0
-            }
-            if args.len() > 0 && (args[0] == "db" || args[0] == "file") {
-                if args.len() != 3 { fail Invalid { why: USAGE } }
-                let sql = if args[0] == "db" { args[2].clone() } else { std.sys.Fs.read_text(args[2])? }
-                let out = store(args[1], Operation { sql: move sql })?
-                if out != "" { std.sys.Stdio.println(out) }
-                return 0
-            }
-            if args.len() < 2 || ((args[0] == "normalize" || args[0] == "profile") && args.len() != 2) { fail Invalid { why: USAGE } }
-            if args[0] == "memory" && args.len() == 2 {
-                let db = Database {}
-                let out = script(mut db, args[1])?
-                if out != "" { std.sys.Stdio.println(out) }
-                return 0
-            }
-            let data = std.sys.Fs.read_text(args[1])?
-            if args[0] == "profile" {
-                std.sys.Stdio.println(profile(table(args[1], data)?))
-                return 0
-            }
-            if args[0] != "normalize" {
-                let q = parse(args[0])?
-                if args.len() != q.joins.len() + 2 { fail Invalid { why: "supply one file per source in query order" } }
-                let input = table(q.source, data)?
-                for i in 0..q.joins.len() {
-                    let right = table(q.joins[i].source, std.sys.Fs.read_text(args[i + 2])?)?
-                    input = hash_join(input, right, q.joins[i])?
-                }
-                std.sys.Stdio.println(output(execute(mut q, input)?))
-                return 0
-            }
-            let rows = csv(data)?
-            for row in rows { std.sys.Stdio.println(render(row)) }
             0u8
         } catch {
             Invalid { why } => { std.sys.Stdio.eprintln(why); 2u8 },
