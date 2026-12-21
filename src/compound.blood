@@ -1,0 +1,48 @@
+namespace quarry
+
+fn row_key(row: Row) -> str {
+    let key = ""
+    for cell in row.cells { key.push(key_part(cell)) }
+    key
+}
+
+fn union_rows(mut result: Table, incoming: Table, all: bool) fails { Invalid } {
+    if incoming.columns.len() != result.columns.len() {
+        fail Invalid { why: "UNION column counts differ" }
+    }
+    for row in incoming.rows { result.rows.push(row.clone()) }
+    if all { return }
+    let kept: Vec<Row> = []
+    let seen: Map<str, bool> = Map.new()
+    for row in result.rows {
+        let key = row_key(row)
+        if seen.contains(key) { continue }
+        seen.insert(move key, true)
+        kept.push(row.clone())
+    }
+    result.rows = move kept
+}
+
+fn compound(mut p: Parser, db: Database) -> Table fails { Invalid } {
+    let first = select_query(mut p)?
+    if !take(mut p, "union") { return query_table(db, mut first)? }
+    if first.order.len() > 0 || first.limit != NONE { fail expected(p, "ORDER BY or LIMIT only after final SELECT") }
+    let result = query_table(db, mut first)?
+    loop {
+        let all = take(mut p, "all")
+        let part = select_query(mut p)?
+        let tail = Query { order: part.order.clone(), limit: part.limit, offset: part.offset }
+        part.order = []
+        part.limit = NONE
+        part.offset = 0
+        let rows = query_table(db, mut part)?
+        union_rows(mut result, rows, all)?
+        if !take(mut p, "union") {
+            sort_slots(mut tail.order, result.columns)?
+            finish_rows(mut result, tail)
+            break
+        }
+        if tail.order.len() > 0 || tail.limit != NONE { fail expected(p, "final SELECT") }
+    }
+    result
+}

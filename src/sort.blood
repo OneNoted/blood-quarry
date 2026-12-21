@@ -67,3 +67,11 @@ fn sorted_rows(rows: Vec<Row>, keys: Vec<Order>) -> Vec<Row> {
     }
     merged
 }
+
+fn finish_rows(mut result: Table, q: Query) {
+    if q.order.len() > 0 { result.rows = sorted_rows(result.rows, q.order) }
+    let size = result.rows.len()
+    if q.offset >= size { result.rows = []; return }
+    let end = if q.limit < size - q.offset { q.offset + q.limit } else { size }
+    if q.offset != 0 || end != size { result.rows = result.rows.slice(q.offset, end) }
+}

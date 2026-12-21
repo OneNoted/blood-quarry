@@ -8,20 +8,17 @@ fn materialize(mut db: Database, source: str, mut result: Table) fails { Invalid
 
 fn select_result(mut p: Parser, db: Database) -> Table fails { Invalid } {
     if !take(mut p, "with") {
-        let q = select_query(mut p)?
-        return query_table(db, mut q)?
+        return compound(mut p, db)?
     }
     let local = db.clone()
     loop {
         let label = name(mut p)?
         require(mut p, "as")?
         require(mut p, "(")?
-        let q = select_query(mut p)?
+        let result = compound(mut p, local)?
         require(mut p, ")")?
-        let result = query_table(local, mut q)?
         materialize(mut local, label, mut result)?
         if !take(mut p, ",") { break }
     }
-    let final_query = select_query(mut p)?
-    query_table(local, mut final_query)?
+    compound(mut p, local)?
 }

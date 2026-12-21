@@ -70,8 +70,7 @@ struct Page { seen: Map<str, bool> = Map.new(), skip: u64 = 0 }
 fn emit(mut result: Table, mut page: Page, q: Query, row: Row) fails { Invalid } {
     let out = project(q, row)?
     if q.distinct {
-        let key = ""
-        for cell in out.cells { key.push(key_part(cell)) }
+        let key = row_key(out)
         if page.seen.contains(key) { return }
         page.seen.insert(move key, true)
     }
@@ -115,15 +114,7 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
         if q.having != NONE && !predicate(evaluate(q, q.having, state)?)? { continue }
         emit(mut result, mut page, q, state)?
     }
-    if q.order.len() > 0 {
-        result.rows = sorted_rows(result.rows, q.order)
-        let size = result.rows.len()
-        if q.offset >= size { result.rows = [] }
-        else {
-            let end = if q.limit < size - q.offset { q.offset + q.limit } else { size }
-            result.rows = result.rows.slice(q.offset, end)
-        }
-    }
+    if q.order.len() > 0 { finish_rows(mut result, q) }
     result
 }
 

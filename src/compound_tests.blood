@@ -1,0 +1,18 @@
+namespace quarry
+
+test "union includes typed nulls once and orders by first header" {
+    let sql = "select b as n from t union select a from t union select '1' from t order by n"
+    assert memory("$PAIRS $sql")? == "n\n\n1\n2\n3\n\"1\""
+}
+
+test "union all applies offset after concatenation" {
+    let sql = "select a from t union all select b from t limit 2 offset 2"
+    assert memory("$PAIRS $sql")? == "a\n3\n2"
+    assert memory("$PAIRS with x as ($sql) select sum(a) as n from x")? == "n\n5"
+}
+
+test "compound errors even on empty input" {
+    for s in ["select a from t union select * from t","select a from t limit 1 union select a from t"] {
+        assert (memory("create table t(a any,b any);$s") ?? "error") == "error"
+    }
+}
