@@ -23,3 +23,18 @@ test "tree skips nulls and uses typed ordering" {
     assert rows.ids[0] == 3 && rows.ids[1] == 0 && rows.ids[2] == 2
     assert bulk_load(table("t","v")?,0).pages.len() == 0
 }
+
+test "range queries preserve input order before limit" {
+    let sql = "create table r(id integer primary key);insert into r values(3),(-2),(1),(4),(-1);"
+    assert memory("$sql select id from r where id between -2 and 3 limit 3")? == "id\n3\n-2\n1"
+    assert memory("$sql select id from r where 1<id")? == "id\n3\n4"
+    assert memory("$sql select id from r where -1>=id")? == "id\n-2\n-1"
+    assert memory("$sql explain select id from r where id>=1")?.contains("range,r primary id")
+    assert memory("$sql select id from r where id between 3 and -1")? == "id"
+}
+
+test "range bounds decline expressions that depend on the row" {
+    assert memory("$PAIRS select a from t where a>b")? == "a\n2"
+    assert memory("$PAIRS select a from t where a>null")? == "a"
+    assert memory("$PAIRS select a from t where a<3 and b=1")? == "a\n2"
+}

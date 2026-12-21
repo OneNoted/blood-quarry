@@ -1,6 +1,8 @@
 namespace quarry
 
 struct Access {
+    ranged: bool = false
+    matches: Matches = Matches {}
     index: u64 = NONE
     next: u64 = 0
 }
@@ -10,7 +12,7 @@ fn plan_access(q: Query, t: Table) -> Access {
     let id = q.filter
     while q.nodes[id].op == "and" { id = q.nodes[id].left }
     let e = q.nodes[id]
-    if e.op != "=" { return Access {} }
+    if e.op != "=" { return range_access(q, t, id) }
     let col = e.left
     let val = e.right
     if q.nodes[col].op == "literal" { col = e.right; val = e.left }
@@ -25,6 +27,12 @@ fn plan_access(q: Query, t: Table) -> Access {
 }
 
 fn advance(mut access: Access, t: Table) -> u64 {
+    if access.ranged {
+        if access.next >= access.matches.ids.len() { return NONE }
+        let id = access.matches.ids[access.next]
+        access.next += 1
+        return id
+    }
     let i = access.next
     if i >= t.rows.len() { return NONE }
     if access.index == NONE { access.next += 1 }
@@ -64,7 +72,8 @@ fn explain(db: Database, mut q: Query) -> str fails { Invalid } {
     } else {
         let label = access_label(db.tables[source], access.index)
         let detail = encode("${q.source} $label", false)
-        out.push("\nlookup,$detail")
+        let op = if access.ranged { "range" } else { "lookup" }
+        out.push("\n$op,$detail")
     }
     out.push(steps)
     if q.filter != NONE { out.push("\nfilter,where") }

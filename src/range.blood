@@ -1,0 +1,50 @@
+namespace quarry
+
+fn bound_value(q: Query, id: u64) -> Value {
+    let e = q.nodes[id]
+    if e.op == "literal" { return e.literal.clone() }
+    if e.op == "neg" && q.nodes[e.left].op == "literal" && q.nodes[e.left].literal.kind == "integer" {
+        return integer(-q.nodes[e.left].literal.number)
+    }
+    Value {}
+}
+
+fn in_file_order(ids: Vec<u64>) -> Vec<u64> {
+    let tagged: Vec<Row> = []
+    for id in ids { tagged.push(Row { cells: [integer(id.to_i64())] }) }
+    let ordered = sorted_rows(tagged, [Order {}])
+    let out: Vec<u64> = []
+    for row in ordered { out.push(row.cells[0].number.to_u64()) }
+    out
+}
+
+fn range_access(q: Query, t: Table, id: u64) -> Access {
+    let e = q.nodes[id]
+    let col = e.left
+    let bounds = Bounds {}
+    if e.op == "between" {
+        bounds.low = bound_value(q, e.args[0])
+        bounds.high = bound_value(q, e.args[1])
+        if bounds.low.kind == "null" || bounds.high.kind == "null" { return Access {} }
+    } else {
+        if e.op != "<" && e.op != "<=" && e.op != ">" && e.op != ">=" { return Access {} }
+        let reverse = q.nodes[e.right].op == "column"
+        if reverse { col = e.right }
+        let value = bound_value(q, if reverse { e.left } else { e.right })
+        if value.kind == "null" { return Access {} }
+        if (e.op == "<" || e.op == "<=") != reverse {
+            bounds.high = value.clone()
+            bounds.open_high = e.op == "<" || e.op == ">"
+        } else {
+            bounds.low = value.clone()
+            bounds.open_low = e.op == "<" || e.op == ">"
+        }
+    }
+    if q.nodes[col].op != "column" { return Access {} }
+    let slot = q.nodes[col].slot
+    if !t.columns[slot].primary { return Access {} }
+    let index = index_for(t, slot)
+    let matches = seek(t, slot, t.indexes[index].tree, bounds)
+    matches.ids = in_file_order(matches.ids)
+    Access { index: index, ranged: true, matches: move matches }
+}
