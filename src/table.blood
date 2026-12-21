@@ -1,6 +1,13 @@
 namespace quarry
 
-struct Column { kind: str = "any", source: str, name: str }
+struct Column {
+    source: str
+    name: str
+    kind: str = "any"
+    required: bool = false
+    unique: bool = false
+    primary: bool = false
+}
 struct Row { cells: Vec<Value> = [] }
 struct Table { name: str = "", columns: Vec<Column> = [], rows: Vec<Row> = [] }
 

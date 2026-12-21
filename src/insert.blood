@@ -5,6 +5,7 @@ fn validate_row(t: Table, row: Row) fails { Invalid } {
     for i in 0..t.columns.len() {
         let c = t.columns[i]
         let kind = row.cells[i].kind
+        if c.required && kind == "null" { fail Invalid { why: "${t.name}.${c.name} cannot be null" } }
         if c.kind != "any" && kind != "null" && kind != c.kind {
             fail Invalid { why: "${t.name}.${c.name} needs ${c.kind}, got $kind" }
         }
@@ -42,7 +43,7 @@ fn insert(mut p: Parser, mut db: Database) fails { Invalid } {
     let index = lookup(db, name(mut p)?)?
     let cols = targets(mut p, db.tables[index])?
     require(mut p, "values")?
-    let rows: Vec<Row> = []
+    let candidate = db.tables[index].clone()
     loop {
         require(mut p, "(")?
         let row = Row {}
@@ -52,9 +53,24 @@ fn insert(mut p: Parser, mut db: Database) fails { Invalid } {
             row.cells[cols[i]] = constant(mut p)?
         }
         require(mut p, ")")?
-        validate_row(db.tables[index], row)?
-        rows.push(move row)
+        candidate.rows.push(move row)
         if !take(mut p, ",") { break }
     }
-    for row in rows { db.tables[index].rows.push(row.clone()) }
+    validate_table(candidate)?
+    db.tables[index] = move candidate
+}
+
+fn validate_table(t: Table) fails { Invalid } {
+    for row in t.rows { validate_row(t, row)? }
+    for i in 0..t.columns.len() {
+        let c = t.columns[i]
+        if !c.unique { continue }
+        let seen: Map<str, bool> = Map.new()
+        for row in t.rows {
+            if row.cells[i].kind == "null" { continue }
+            let key = key_part(row.cells[i])
+            if seen.contains(key) { fail Invalid { why: "duplicate value for ${t.name}.${c.name}" } }
+            seen.insert(move key, true)
+        }
+    }
 }

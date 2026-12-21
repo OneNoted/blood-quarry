@@ -14,6 +14,11 @@ fn register(mut db: Database, t: Table) fails { Invalid } {
     if found != NONE { fail Invalid { why: "table already exists: ${t.name}" } }
     for i in 0..t.columns.len() {
         let c = t.columns[i]
+        if c.primary {
+            for j in 0..i {
+                if t.columns[j].primary { fail Invalid { why: "multiple primary keys" } }
+            }
+        }
         if c.kind != "any" && c.kind != "integer" && c.kind != "text" {
             fail Invalid { why: "unknown type: ${c.kind}" }
         }
@@ -31,7 +36,21 @@ fn create_table(mut p: Parser, mut db: Database) fails { Invalid } {
     loop {
         let col = name(mut p)?
         let kind = lower(name(mut p)?)
-        t.columns.push(Column { source: t.name.clone(), name: move col, kind: move kind })
+        let field = Column { source: t.name.clone(), name: move col, kind: move kind }
+        loop {
+            if take(mut p, "primary") {
+                require(mut p, "key")?
+                field.primary = true
+                field.unique = true
+                field.required = true
+            } else if take(mut p, "unique") {
+                field.unique = true
+            } else if take(mut p, "not") {
+                require(mut p, "null")?
+                field.required = true
+            } else { break }
+        }
+        t.columns.push(move field)
         if !take(mut p, ",") { break }
     }
     require(mut p, ")")?
