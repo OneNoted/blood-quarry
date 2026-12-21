@@ -1,0 +1,16 @@
+namespace quarry
+
+test "rollback restores rows and catalog" {
+    let sql = "$PAIRS begin transaction; delete from t; create table extra(id any); rollback;"
+    assert memory("$sql create table extra(s text);select count(*) as n from t")? == "n\n3"
+    assert memory("$sql begin;delete from t;commit;select * from t")? == "a,b"
+}
+
+test "all changes in a rejected script are discarded" {
+    let db = Database {}
+    let _ = script(mut db, PAIRS)?
+    for tail in ["begin;begin","begin","commit","rollback","insert into t values(3,4) nonsense","select bad from t"] {
+        assert (script(mut db, "begin;delete from t;commit;$tail") ?? "error") == "error"
+        assert db.tables[0].rows.len() == 3
+    }
+}
