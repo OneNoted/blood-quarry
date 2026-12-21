@@ -8,7 +8,7 @@ fn precedence(op: str) -> u64 {
     if op == "+" || op == "-" { return 6 }
     if op == "or" { return 1 }
     if op == "and" { return 2 }
-    if op == "like" || op == "not" || op == "=" || op == "<>" || op == "!=" || op == "is" { return 4 }
+    if op == "in" || op == "like" || op == "not" || op == "=" || op == "<>" || op == "!=" || op == "is" { return 4 }
     if op == "<" || op == ">" || op == "<=" || op == ">=" { return 5 }
     0
 }
@@ -55,8 +55,14 @@ fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fail
         let rank = precedence(op)
         if rank < minimum { break }
         p.pos += 1
-        if op == "not" { require(mut p, "like")?; op = "notlike" }
-        if op == "is" {
+        if op == "not" {
+            if take(mut p, "in") { op = "notin" }
+            else { require(mut p, "like")?; op = "notlike" }
+        }
+        if op == "in" || op == "notin" {
+            let args = in_list(mut p, mut q, depth)?
+            id = append_expr(mut q, Expr { op: op, left: id, args: move args })
+        } else if op == "is" {
             let negate = take(mut p, "not")
             require(mut p, "null")?
             id = append_expr(mut q, Expr { op: if negate { "notnull" } else { "isnull" }, left: id })
@@ -94,4 +100,16 @@ fn case_expression(mut p: Parser, mut q: Query, depth: u64) -> u64 fails { Inval
     if take(mut p, "else") { args.push(expression(mut p, mut q, 1, depth + 1)?) }
     require(mut p, "end")?
     append_expr(mut q, Expr { op: "case", args: move args })
+}
+
+fn in_list(mut p: Parser, mut q: Query, depth: u64) -> Vec<u64> fails { Invalid } {
+    let args: Vec<u64> = []
+    require(mut p, "(")?
+    if take(mut p, ")") { return args }
+    loop {
+        args.push(expression(mut p, mut q, 1, depth + 1)?)
+        if !take(mut p, ",") { break }
+    }
+    require(mut p, ")")?
+    args
 }

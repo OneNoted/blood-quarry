@@ -28,6 +28,16 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
         return Value {}
     }
     let a = evaluate(q, e.left, row)?
+    if e.op == "in" || e.op == "notin" {
+        let unknown = false
+        for id in e.args {
+            let value = evaluate(q, id, row)?
+            if value.kind == "null" || a.kind == "null" { unknown = true }
+            else if compare(a, value) == 0 { return truth(e.op == "in") }
+        }
+        if unknown { return Value {} }
+        return truth(e.op == "notin")
+    }
     if e.op == "unary" { return unary(e.name, a)? }
     if e.op == "coalesce" {
         if a.kind != "null" { return a }
