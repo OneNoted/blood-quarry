@@ -1,0 +1,31 @@
+namespace quarry
+
+test "page checksums follow Adler-32 and detect replacement or truncation" {
+    assert page_checksum("Wikipedia",0) == 300286872
+    let text = "a"
+    for i in 0..12 { text = "$text$text" }
+    let body = "${text[1..text.len()]}åsecond"
+    let file = pack(body)
+    assert page_count(body) == 2
+    assert unpack(file)? == body
+    for bad in [file.replace("second","broken"),file[0..file.len()-1],file.replace("4096","4095")] {
+        assert (unpack(bad) ?? "error") == "error"
+    }
+}
+
+test "read-only legacy access leaves bytes unchanged until a successful mutation" {
+    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
+        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let path = "$dir/test.qdb"
+        let legacy = snapshot(Database {})
+        publish(path,legacy)?
+        let _ = store(path, Operation { sql: "show tables" })?
+        assert read_snapshot(path)? == legacy
+        let _ = store(path, Operation { sql: PAIRS })?
+        let file = read_snapshot(path)?
+        assert file.starts_with(PAGE_FORMAT)
+        publish(path,file.replace("row,1,2","row,1,9"))?
+        assert (read_only(path,"select * from t") ?? "error") == "error"
+    }
+}

@@ -1,0 +1,50 @@
+namespace quarry
+
+const PAGE_SIZE: u64 = 4096
+const PAGE_FORMAT: str = "quarry-pages,1"
+
+fn page_count(data: str) -> u64 {
+    if data.len() == 0 { return 0 }
+    (data.len() - 1) / PAGE_SIZE + 1
+}
+
+fn page_checksum(data: str, page: u64) -> u64 {
+    let start = page * PAGE_SIZE
+    let end = if data.len() - start < PAGE_SIZE { data.len() } else { start + PAGE_SIZE }
+    let a: u64 = 1
+    let b: u64 = 0
+    for i in start..end {
+        a = (a + data.byte(i).to_u64()) % 65521
+        b = (b + a) % 65521
+    }
+    b * 65536 + a
+}
+
+fn pack(data: str) -> str {
+    let out = "$PAGE_FORMAT,$PAGE_SIZE,${data.len()}"
+    for i in 0..page_count(data) {
+        let sum = page_checksum(data, i)
+        out.push(",$sum")
+    }
+    out.push("\n")
+    out.push(data)
+    out
+}
+
+fn unpack(file: str) -> str fails { Invalid } {
+    if file.starts_with("$FORMAT\n") { return file.clone() }
+    let parts = file.split_once("\n") ?? fail Invalid { why: "missing snapshot header" }
+    let fields = parts.before.split(",")
+    if fields.len() < 4 || fields[0] != "quarry-pages" || fields[1] != "1" || fields[2] != "$PAGE_SIZE" {
+        fail Invalid { why: "unsupported page format" }
+    }
+    let count = page_count(parts.after)
+    if fields[3] != "${parts.after.len()}" || fields.len() != count + 4 {
+        fail Invalid { why: "snapshot length or page count mismatch" }
+    }
+    for i in 0..count {
+        let sum = page_checksum(parts.after, i)
+        if fields[i + 4] != "$sum" { fail Invalid { why: "checksum mismatch on page ${i + 1}" } }
+    }
+    parts.after.clone()
+}

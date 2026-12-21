@@ -14,7 +14,7 @@ fn store(path: str, op: Operation) -> str needs { std.sys.Fs } fails { Invalid, 
     let db = Database {}
     let previous = ""
     if std.sys.Fs.exists(path)? {
-        previous = read_snapshot(path)?
+        previous = unpack(read_snapshot(path)?)?
         db = restore(previous)?
     }
     let result = ""
@@ -25,7 +25,7 @@ fn store(path: str, op: Operation) -> str needs { std.sys.Fs } fails { Invalid, 
         result = script(mut db, op.sql)?
     }
     let data = snapshot(db)
-    if data != previous { publish(path, data)? }
+    if data != previous { publish(path, pack(data))? }
     result
 }
 
@@ -56,7 +56,7 @@ fn read_snapshot(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys
 }
 
 fn read_only(path: str, sql: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let db = restore(read_snapshot(path)?)?
+    let db = restore(unpack(read_snapshot(path)?)?)?
     let p = Parser { tokens: lex(sql)? }
     let out = ""
     while p.tokens[p.pos].kind != "end" {
