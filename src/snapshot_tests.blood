@@ -1,0 +1,25 @@
+namespace quarry
+
+test "snapshot round trip preserves constraint metadata and typed CSV" {
+    let db = Database {}
+    let _ = script(mut db, "$PAIRS create table \"a,b\"(s text unique);insert into \"a,b\" values('1'),(''),('x\ny'),(null)")?
+    let data = snapshot(db)
+    let copy = restore(data)?
+    assert snapshot(copy) == data
+    assert (script(mut copy,"insert into t values(1,1)") ?? "error") == "error"
+    assert script(mut copy,"select * from \"a,b\"")? == "s\n\"1\"\n\"\"\n\"x\ny\"\n"
+}
+
+fn can_load(data: str) -> bool {
+    let db = restore(data) ?? return false
+    true
+}
+
+test "reject damaged databases" {
+    let db = Database {}
+    let _ = script(mut db, PAIRS)?
+    let data = snapshot(db)
+    for bad in ["", "quarry,1\n", data.replace("row,1,2","row,2,2"),data.replace("integer","bad"),data.replace("end,1","end,0"), data[0..data.len()-1]] {
+        assert !can_load(bad)
+    }
+}
