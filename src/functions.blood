@@ -1,7 +1,7 @@
 namespace quarry
 
 fn function_call(mut p: Parser, mut q: Query, op: str, depth: u64) -> u64 fails { Invalid } {
-    if op == "rank" || op == "dense_rank" || op == "row_number" { return window_call(mut p, mut q, op)? }
+    if op == "lag" || op == "lead" || op == "rank" || op == "dense_rank" || op == "row_number" { return window_call(mut p, mut q, op, depth)? }
     if op == "abs" || op == "lower" || op == "upper" || op == "trim" || op == "length" {
         let arg = expression(mut p, mut q, 1, depth + 1)?
         require(mut p, ")")?

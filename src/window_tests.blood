@@ -18,3 +18,16 @@ test "windows require valid projection context" {
         assert (memory("$PAIRS $sql") ?? "error") == "error"
     }
 }
+
+test "lag and lead keep null values and use defaults at partition edges" {
+    let w = "over(partition by k order by i)"
+    let sql = "select lag(n,1,-1) $w,lead(n,1,i+5) $w from t"
+    let s = "k,i,n\na,1,7\nb,2,9\na,3,\na,4,8"
+    assert run_query(sql,s)? == "expr1,expr2\n-1,\n-1,7\n7,8\n,9"
+}
+
+test "offset zero reads current row and nested windows fail" {
+    let sql = "select lead(a,0,'bad'+1) over(),lag(a,18446744073709551615) over() from t"
+    assert memory("$PAIRS $sql")? == "expr1,expr2\n1,\n2,\n3,"
+    assert (memory("$PAIRS select lag(rank() over()) over() from t") ?? "") == ""
+}

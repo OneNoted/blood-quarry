@@ -2,16 +2,28 @@ namespace quarry
 
 struct Window {
     id: u64
+    offset: u64 = 1
     partition: Vec<Order> = []
     order: Vec<Order> = []
 }
 
-fn window_call(mut p: Parser, mut q: Query, op: str) -> u64 fails { Invalid } {
+fn window_call(mut p: Parser, mut q: Query, op: str, depth: u64) -> u64 fails { Invalid } {
+    let offset: u64 = 1
+    let expr = Expr { op: "window", name: op.clone() }
+    if op == "lag" || op == "lead" {
+        let count = q.windows.len()
+        expr.left = expression(mut p, mut q, 1, depth + 1)?
+        if take(mut p, ",") {
+            offset = natural(mut p)?
+            if take(mut p, ",") { expr.right = expression(mut p, mut q, 1, depth + 1)? }
+        }
+        if q.windows.len() != count { fail Invalid { why: "nested window function" } }
+    }
     require(mut p, ")")?
     require(mut p, "over")?
     require(mut p, "(")?
-    let id = append_expr(mut q, Expr { op: "window", name: op.clone() })
-    let window = Window { id: id }
+    let id = append_expr(mut q, expr)
+    let window = Window { id: id, offset: offset }
     if take(mut p, "partition") {
         require(mut p, "by")?
         loop {
@@ -48,7 +60,8 @@ fn peers(a: Row, b: Row, keys: Vec<Order>) -> bool {
     true
 }
 
-fn rank_rows(mut rows: Vec<Row>, op: str, window: Window) {
+fn window_rows(mut rows: Vec<Row>, q: Query, window: Window) fails { Invalid } {
+    let op = q.nodes[window.id].name
     if rows.len() == 0 { return }
     let marker = rows[0].cells.len()
     let keys = window.partition.clone()
@@ -73,7 +86,26 @@ fn rank_rows(mut rows: Vec<Row>, op: str, window: Window) {
             dense += 1
         }
         let pos = ordered[i].cells[marker].number.to_u64()
+        if op == "lag" || op == "lead" {
+            rows[pos].cells.push(neighbor(q, window, ordered, i)?)
+            continue
+        }
         let n = if op == "rank" { rank } else if op == "dense_rank" { dense } else { (i - start + 1).to_i64() }
         rows[pos].cells.push(integer(n))
     }
+}
+
+fn neighbor(q: Query, window: Window, rows: Vec<Row>, i: u64) -> Value fails { Invalid } {
+    let e = q.nodes[window.id]
+    let pos = NONE
+    if e.name == "lag" {
+        if i >= window.offset { pos = i - window.offset }
+    } else if window.offset < rows.len() - i {
+        pos = i + window.offset
+    }
+    if pos != NONE && peers(rows[i], rows[pos], window.partition) {
+        return evaluate(q, e.left, rows[pos])?
+    }
+    if e.right != NONE { return evaluate(q, e.right, rows[i])? }
+    Value {}
 }

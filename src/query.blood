@@ -112,7 +112,7 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
         }
         else { emit(mut result, mut page, q, row)? }
     }
-    for window in q.windows { rank_rows(mut pending, q.nodes[window.id].name, window) }
+    for window in q.windows { window_rows(mut pending, q, window)? }
     for row in pending {
         if q.order.len() == 0 && result.rows.len() >= q.limit { break }
         emit(mut result, mut page, q, row)?
