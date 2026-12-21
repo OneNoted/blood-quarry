@@ -24,3 +24,15 @@ test "group by multiple columns in encounter order" {
     assert run_query(sql, "a,b\nab,c\na,bc\nab,c")? == "a,b\nab,c\na,bc"
     assert (run_query("select a,b from t group by a", "a,b") ?? "") == ""
 }
+
+test "having can use unprojected aggregate" {
+    let sql = "select k from t group by k having sum(n)>2 order by k limit 1"
+    assert run_query(sql,"k,n\na,\nb,2\nc,2\nc,2\nd,5")? == "k\nc"
+    assert run_query("select count(*) as n from t having count(*)>0","k")? == "n"
+}
+
+test "having rejects non grouped columns" {
+    for s in ["select k from t having k", "select k from t group by k having n"] {
+        assert (run_query(s,"k,n") ?? "") == ""
+    }
+}
