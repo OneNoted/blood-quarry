@@ -1,7 +1,7 @@
 namespace quarry
 
 struct Access {
-    ranged: bool = false
+    method: str = "scan"
     matches: Matches = Matches {}
     index: u64 = NONE
     next: u64 = 0
@@ -12,6 +12,7 @@ fn plan_access(q: Query, t: Table) -> Access {
     let id = q.filter
     while q.nodes[id].op == "and" { id = q.nodes[id].left }
     let e = q.nodes[id]
+    if id == q.filter && e.op == "in" { return multi_access(q, t, e) }
     if e.op != "=" { return range_access(q, t) }
     let col = e.left
     let val = e.right
@@ -23,11 +24,11 @@ fn plan_access(q: Query, t: Table) -> Access {
     let i = index_for(t, slot)
     if i == NONE { return Access {} }
     let found = t.indexes[i].heads.get(key_part(value)) ?? NONE
-    Access { index: i, next: found }
+    Access { index: i, next: found, method: "lookup" }
 }
 
 fn advance(mut access: Access, t: Table) -> u64 {
-    if access.ranged {
+    if access.method == "range" || access.method == "multi lookup" {
         if access.next >= access.matches.ids.len() { return NONE }
         let id = access.matches.ids[access.next]
         access.next += 1
@@ -72,7 +73,7 @@ fn explain(db: Database, mut q: Query) -> str fails { Invalid } {
     } else {
         let label = access_label(db.tables[source], access.index)
         let detail = encode("${q.source} $label", false)
-        let op = if access.ranged { "range" } else { "lookup" }
+        let op = access.method
         out.push("\n$op,$detail")
     }
     out.push(steps)
@@ -85,4 +86,30 @@ fn explain(db: Database, mut q: Query) -> str fails { Invalid } {
     if q.order.len() > 0 { out.push("\nsort,${q.order.len()} keys") }
     if q.limit != NONE { out.push("\nlimit,${q.limit}") }
     out
+}
+
+fn multi_access(q: Query, t: Table, e: Expr) -> Access {
+    let col = q.nodes[e.left]
+    if col.op != "column" { return Access {} }
+    let index = index_for(t, col.slot)
+    if index == NONE { return Access {} }
+    let seen: Map<str, bool> = Map.new()
+    let ids: Vec<u64> = []
+    for arg in e.args {
+        let v = bound_value(q, arg)
+        if v.kind == "null" {
+            if q.nodes[arg].op != "literal" { return Access {} }
+            continue
+        }
+        let key = key_part(v)
+        if seen.contains(key) { continue }
+        let id = t.indexes[index].heads.get(key) ?? NONE
+        while id != NONE {
+            ids.push(id)
+            id = t.indexes[index].links[id]
+        }
+        seen.insert(move key, true)
+    }
+    let hits = Matches { ids: in_file_order(ids) }
+    Access { method: "multi lookup", index: index, matches: move hits }
 }

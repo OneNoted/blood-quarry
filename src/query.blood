@@ -105,7 +105,7 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
     if grouped(q) && q.groups.len() == 0 { buckets.states.push(initial(q, input.columns.len())) }
     let access = plan_access(q, input)
     q.metrics.input = input.rows.len()
-    if access.ranged {
+    if access.method == "range" {
         q.metrics.available = input.indexes[access.index].tree.leaves
         q.metrics.branches = access.matches.branches
         q.metrics.leaves = access.matches.leaves

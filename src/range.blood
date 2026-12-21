@@ -88,8 +88,8 @@ fn range_access(q: Query, t: Table) -> Access {
     if slot == NONE || (!t.columns[slot].primary && !t.columns[slot].ordered) { return Access {} }
     if !complete && !t.columns[slot].required { return Access {} }
     let index = index_for(t, slot)
-    if contradictory(span.bounds) { return Access { index: index, ranged: true } }
+    if contradictory(span.bounds) { return Access { index: index, method: "range" } }
     let matches = seek(t, slot, t.indexes[index].tree, span.bounds)
     matches.ids = in_file_order(matches.ids)
-    Access { index: index, ranged: true, matches: move matches }
+    Access { index: index, method: "range", matches: move matches }
 }

@@ -34,3 +34,13 @@ test "explain distinguishes built and stored join indexes" {
     assert memory("$sql $plan")?.contains("left join,r build id")
     assert memory("$sql create index idx on r(id); $plan")?.contains("left join,r idx")
 }
+
+test "membership probes deduplicate requested keys and keep original order" {
+    let sql = "$PAIRS insert into t values(4,2),(5,-1);create index idx on t(b);"
+    let query = "select a from t where b in (-1,2,null,'1',2)"
+    assert memory("$sql $query")? == "a\n1\n4\n5"
+    let plan = memory("$sql explain analyze $query")?
+    assert plan.contains("multi lookup,t idx")
+    assert plan.contains("row visits,3")
+    assert memory("$sql explain select a from t where a in (2,b)")?.contains("scan,t")
+}
