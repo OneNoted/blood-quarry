@@ -103,8 +103,10 @@ fn script(mut target: Database, sql: str) -> str fails { Invalid } {
             if take(mut p, "index") { create_index(mut p, mut db)? }
             else { create_table(mut p, mut db)? }
         } else if take(mut p, "drop") {
-            require(mut p, "index")?
-            drop_index(mut db, name(mut p)?)?
+            if take(mut p, "table") { drop_table(mut db, name(mut p)?)? }
+            else { require(mut p, "index")?; drop_index(mut db, name(mut p)?)? }
+        } else if take(mut p, "alter") {
+            alter_table(mut p, mut db)?
         } else if take(mut p, "insert") {
             insert(mut p, mut db)?
         } else if take(mut p, "update") {

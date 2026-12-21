@@ -1,0 +1,35 @@
+namespace quarry
+
+fn drop_table(mut db: Database, source: str) fails { Invalid } {
+    let slot = lookup(db, source)?
+    let kept: Vec<Table> = []
+    for i in 0..db.tables.len() {
+        if i != slot { kept.push(db.tables[i].clone()) }
+    }
+    db.tables = move kept
+}
+
+fn alter_table(mut p: Parser, mut db: Database) fails { Invalid } {
+    require(mut p, "table")?
+    let i = lookup(db, name(mut p)?)?
+    require(mut p, "rename")?
+    if take(mut p, "column") {
+        let before = name(mut p)?
+        let slot = resolve(Expr { op: "column", name: before.clone() }, db.tables[i].columns)?
+        require(mut p, "to")?
+        let after = name(mut p)?
+        for j in 0..db.tables[i].columns.len() {
+            if j != slot && lower(db.tables[i].columns[j].name) == lower(after) {
+                fail Invalid { why: "duplicate column: $after" }
+            }
+        }
+        db.tables[i].columns[slot].name = move after
+        return
+    }
+    require(mut p, "to")?
+    let after = name(mut p)?
+    let found = lookup(db, after) ?? NONE
+    if found != NONE && found != i { fail Invalid { why: "table already exists: $after" } }
+    for j in 0..db.tables[i].columns.len() { db.tables[i].columns[j].source = after.clone() }
+    db.tables[i].name = move after
+}
