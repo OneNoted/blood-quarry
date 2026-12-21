@@ -79,25 +79,15 @@ fn query_table(db: Database, mut q: Query) -> Table fails { Invalid } {
 fn script(mut target: Database, sql: str) -> str fails { Invalid } {
     let p = Parser { tokens: lex(sql)? }
     let db = target.clone()
-    let saved = Database {}
-    let active = false
+    let points: Vec<Savepoint> = []
     let out = ""
     while p.tokens[p.pos].kind != "end" {
         if take(mut p, ";") { continue }
-        if take(mut p, "begin") {
-            let _ = take(mut p, "transaction")
-            if active { fail Invalid { why: "nested BEGIN" } }
-            saved = db.clone()
-            active = true
-        } else if take(mut p, "commit") {
-            if !active { fail Invalid { why: "COMMIT without BEGIN" } }
-            active = false
-            saved = Database {}
-        } else if take(mut p, "rollback") {
-            if !active { fail Invalid { why: "ROLLBACK without BEGIN" } }
-            db = saved.clone()
-            active = false
-        } else if take(mut p, "create") {
+        if transaction(mut p, mut db, mut points)? {
+            if p.tokens[p.pos].kind != "end" { require(mut p, ";")? }
+            continue
+        }
+        if take(mut p, "create") {
             if take(mut p, "index") { create_index(mut p, mut db)? }
             else { create_table(mut p, mut db)? }
         } else if take(mut p, "drop") {
@@ -117,7 +107,7 @@ fn script(mut target: Database, sql: str) -> str fails { Invalid } {
         }
         if p.tokens[p.pos].kind != "end" { require(mut p, ";")? }
     }
-    if active { fail Invalid { why: "unfinished transaction" } }
+    if points.len() != 0 { fail Invalid { why: "unfinished transaction" } }
     target.tables = move db.tables
     out
 }
