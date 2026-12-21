@@ -14,6 +14,8 @@ def check(db, sql, *files, database=None):
     args = ["db", database, sql] if database else [sql, *files]
     data = subprocess.check_output(["transfusion", "run", "--", *args], timeout=30)
     actual = list(csv.reader(io.StringIO(data.decode(), newline="")))
+    if len(cursor.description) == 1:
+        actual = [row if row else [""] for row in actual]
     if actual != expected:
         raise AssertionError((sql, expected, actual))
 
@@ -63,7 +65,16 @@ def indexed(db, directory, queries):
     ddl = "create index by_number on items(n); create index by_label on labels(n);"
     db.executescript(ddl)
     subprocess.check_output([*cli, "db", path, ddl], timeout=30)
-    for sql in [query, *queries]:
+    analytics = [
+        "with totals as (select name,sum(n) as total from items group by name) "
+        "select name,rank() over(order by total desc) as r from totals order by name",
+        "select p.id,q.name from items as p join items as q on p.id=q.id order by p.id",
+        "select n from items except select n from labels order by n",
+        "select n from items intersect select n from labels order by n",
+        "select n from labels union all select n from items order by n limit 15 offset 2",
+        "select n from labels union select n from items order by n",
+    ]
+    for sql in [query, *queries, *analytics]:
         check(db, sql, database=path)
     transform = """
         create table report as select id,n from items where n=3;
@@ -88,6 +99,11 @@ def main():
         fixture(db, path, "items", ["id", "name", "n"], rows)
         queries = [
             "select * from items",
+            "select id,case when n between -1 and 10 then 1 when n in (-8,22) then 2 end as bucket from items",
+            "select count(distinct name) filter(where n>0) as active from items",
+            "select id,rank() over(partition by name order by n desc) as r from items order by id",
+            "select id,row_number() over(order by n,id) as num,dense_rank() over(order by n) as d from items order by id",
+            "select id,lag(n,2,-1) over(partition by name order by id) as prev,lead(n) over(order by id) as next from items order by id",
             "select distinct n,name from items order by n,name",
             "select count(*) as rows,count(n) as known,sum(n) as total from items",
             "select min(n) as lo,max(n) as hi from items where 0",
