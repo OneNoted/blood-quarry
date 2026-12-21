@@ -49,6 +49,10 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
     }
     if a.kind == "null" || b.kind == "null" { return Value {} }
     if precedence(e.op) >= 6 { return arithmetic(e.op, numeric(a)?, numeric(b)?)? }
+    if e.op == "like" || e.op == "notlike" {
+        if a.kind != "text" || b.kind != "text" { fail Invalid { why: "LIKE requires text" } }
+        return truth(like(lower(a.text), lower(b.text)) == (e.op == "like"))
+    }
     let cmp = compare(a, b)
     if e.op == "=" { return truth(cmp == 0) }
     if e.op == "!=" || e.op == "<>" { return truth(cmp != 0) }

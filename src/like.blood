@@ -1,0 +1,37 @@
+namespace quarry
+
+fn next_char(text: str, i: u64) -> u64 {
+    let end = i + 1
+    while end < text.len() && (text.byte(end) & 192) == 128 { end += 1 }
+    end
+}
+
+fn like(text: str, pattern: str) -> bool {
+    let i: u64 = 0
+    let j: u64 = 0
+    let resume = NONE
+    let consumed: u64 = 0
+    while i < text.len() {
+        if j < pattern.len() {
+            if pattern.byte(j) == '%' {
+                j += 1
+                resume = j
+                consumed = i
+                continue
+            }
+            let a = next_char(text, i)
+            let b = next_char(pattern, j)
+            if pattern.byte(j) == '_' || text[i..a] == pattern[j..b] {
+                i = a
+                j = b
+                continue
+            }
+        }
+        if resume == NONE { return false }
+        consumed = next_char(text, consumed)
+        i = consumed
+        j = resume
+    }
+    while j < pattern.len() && pattern.byte(j) == '%' { j += 1 }
+    j == pattern.len()
+}

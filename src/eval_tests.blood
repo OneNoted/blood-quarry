@@ -21,3 +21,12 @@ test "arithmetic refuses overflow or text" {
         assert (run_query("select $expr from t", "n\n9223372036854775807") ?? "") == ""
     }
 }
+
+test "like matches complete Unicode values and folds ASCII" {
+    let s = "s\nÅland\nIsland\nÅLAND\n\n"
+    assert run_query("select s from t where s like '_land'",s)? == "s\nÅland\nÅLAND"
+    assert run_query("select s from t where s not like 'Å%'",s)? == "s\nIsland"
+    assert like("abaaab","%a%aab")
+    assert like("","%%")
+    assert !like("a","_%_")
+}

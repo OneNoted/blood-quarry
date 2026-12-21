@@ -8,7 +8,7 @@ fn precedence(op: str) -> u64 {
     if op == "+" || op == "-" { return 6 }
     if op == "or" { return 1 }
     if op == "and" { return 2 }
-    if op == "=" || op == "<>" || op == "!=" || op == "is" { return 4 }
+    if op == "like" || op == "not" || op == "=" || op == "<>" || op == "!=" || op == "is" { return 4 }
     if op == "<" || op == ">" || op == "<=" || op == ">=" { return 5 }
     0
 }
@@ -53,6 +53,7 @@ fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fail
         let rank = precedence(op)
         if rank < minimum { break }
         p.pos += 1
+        if op == "not" { require(mut p, "like")?; op = "notlike" }
         if op == "is" {
             let negate = take(mut p, "not")
             require(mut p, "null")?
