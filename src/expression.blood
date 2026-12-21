@@ -42,7 +42,7 @@ fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fail
         id = append_expr(mut q, Expr { op: "literal", literal: string_value(token.text) })
     } else if token.kind == "word" && p.tokens[p.pos + 1].kind == "symbol" && p.tokens[p.pos + 1].text == "(" {
         p.pos += 2
-        id = aggregate_call(mut p, mut q, token.text, depth)?
+        id = function_call(mut p, mut q, token.text, depth)?
     } else {
         id = append_expr(mut q, reference(mut p)?)
     }

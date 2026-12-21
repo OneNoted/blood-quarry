@@ -1,0 +1,14 @@
+namespace quarry
+
+fn function_call(mut p: Parser, mut q: Query, op: str, depth: u64) -> u64 fails { Invalid } {
+    if op != "coalesce" && op != "nullif" { return aggregate_call(mut p, mut q, op, depth)? }
+    let id = expression(mut p, mut q, 1, depth + 1)?
+    loop {
+        require(mut p, ",")?
+        let rhs = expression(mut p, mut q, 1, depth + 1)?
+        id = append_expr(mut q, Expr { op: op.clone(), left: id, right: rhs })
+        if op == "nullif" || p.tokens[p.pos].text != "," { break }
+    }
+    require(mut p, ")")?
+    id
+}

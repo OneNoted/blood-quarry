@@ -19,6 +19,10 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
     if e.op == "column" || e.op == "aggregate" { return row.cells[e.slot].clone() }
     if e.op == "literal" { return e.literal.clone() }
     let a = evaluate(q, e.left, row)?
+    if e.op == "coalesce" {
+        if a.kind != "null" { return a }
+        return evaluate(q, e.right, row)?
+    }
     if e.op == "neg" {
         if a.kind == "null" { return Value {} }
         return integer(-numeric(a)?)
@@ -38,6 +42,10 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
         return truth(!decisive)
     }
     let b = evaluate(q, e.right, row)?
+    if e.op == "nullif" {
+        if compare(a, b) == 0 { return Value {} }
+        return a
+    }
     if a.kind == "null" || b.kind == "null" { return Value {} }
     if precedence(e.op) >= 6 { return arithmetic(e.op, numeric(a)?, numeric(b)?)? }
     let cmp = compare(a, b)

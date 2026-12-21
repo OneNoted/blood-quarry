@@ -1,0 +1,13 @@
+namespace quarry
+
+test "nullif removes sentinels and coalesce chooses first nonnull" {
+    let sql = "select coalesce(nullif(n,-1),fallback,0) as n from t"
+    assert run_query(sql,"n,fallback\n-1,2\n3,4\n,")? == "n\n2\n3\n0"
+    assert run_query("select coalesce(sum(n),0,'x'+1) as n from t","n")? == "n\n0"
+}
+
+test "null functions validate arguments" {
+    for s in ["coalesce(n)", "nullif(n,0,1)", "coalesce(count(*),n)"] {
+        assert (run_query("select $s from t","n") ?? "") == ""
+    }
+}
