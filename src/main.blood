@@ -1,6 +1,6 @@
 namespace quarry
 
-const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE\n       quarry memory SQL\n       quarry db PATH SQL\n       quarry read PATH SQL\n       quarry integrity|pages PATH\n       quarry dump PATH\n       quarry backup PATH NEW_PATH\n       quarry upgrade PATH\n       quarry file PATH SCRIPT\n       quarry import PATH TABLE CSV"
+const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE\n       quarry memory SQL\n       quarry db PATH SQL\n       quarry read PATH SQL\n       quarry json|jsonl PATH SQL\n       quarry integrity|pages PATH\n       quarry dump PATH\n       quarry backup PATH NEW_PATH\n       quarry upgrade PATH\n       quarry file PATH SCRIPT\n       quarry import PATH TABLE CSV"
 
 pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc } {
@@ -34,6 +34,13 @@ pub fn main() -> u8 {
             if args.len() > 0 && (args[0] == "integrity" || args[0] == "pages") {
                 if args.len() != 2 { fail Invalid { why: USAGE } }
                 std.sys.Stdio.println(integrity(read_snapshot(args[1])?, args[0] == "pages")?)
+                return 0
+            }
+            if args.len() > 0 && (args[0] == "json" || args[0] == "jsonl") {
+                if args.len() != 3 { fail Invalid { why: USAGE } }
+                let db = deserialize(read_snapshot(args[1])?)?
+                let out = json(query(db, args[2])?, args[0] == "jsonl")?
+                if out != "" { std.sys.Stdio.println(out) }
                 return 0
             }
             if args.len() > 0 && args[0] == "read" {

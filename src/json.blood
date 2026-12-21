@@ -1,0 +1,54 @@
+namespace quarry
+
+fn json_string(s: str) -> str {
+    let digits = "0123456789abcdef"
+    let out = "\""
+    let start: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 32 && c != 34 && c != 92 { continue }
+        out.push(s[start..i])
+        if c == 34 { out.push("\\\"") }
+        else if c == 92 { out.push("\\\\") }
+        else {
+            let high = c.to_u64() / 16
+            let low = c.to_u64() % 16
+            out.push("\\u00")
+            out.push(digits[high..high + 1])
+            out.push(digits[low..low + 1])
+        }
+        start = i + 1
+    }
+    out.push(s[start..s.len()])
+    out.push("\"")
+    out
+}
+
+pub fn json(result: ResultSet, lines: bool) -> str fails { Invalid } {
+    let keys: Vec<str> = []
+    let seen: Map<str, bool> = Map.new()
+    for col in result.columns {
+        if seen.contains(col) { fail Invalid { why: "duplicate JSON key: $col" } }
+        seen.insert(col.clone(), true)
+        keys.push(json_string(col))
+    }
+    let out = if lines { "" } else { "[" }
+    for i in 0..result.rows.len() {
+        let row = result.rows[i]
+        if row.cells.len() != keys.len() { fail Invalid { why: "result row width mismatch" } }
+        if i > 0 { out.push(if lines { "\n" } else { "," }) }
+        out.push("{")
+        for j in 0..keys.len() {
+            if j > 0 { out.push(",") }
+            out.push(keys[j])
+            out.push(":")
+            let v = row.cells[j]
+            if v.kind == "null" { out.push("null") }
+            else if v.kind == "text" { out.push(json_string(v.text)) }
+            else { out.push(export_value(v)) }
+        }
+        out.push("}")
+    }
+    if !lines { out.push("]") }
+    out
+}
