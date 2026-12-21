@@ -1,6 +1,7 @@
 namespace quarry
 
 const NONE: u64 = 18446744073709551615
+const MAX_DEPTH: u64 = 48
 
 fn precedence(op: str) -> u64 {
     if op == "*" || op == "/" || op == "%" { return 7 }
@@ -18,7 +19,7 @@ fn append_expr(mut q: Query, node: Expr) -> u64 {
 }
 
 fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fails { Invalid } {
-    if depth > 48 { fail Invalid { why: "expression too deeply nested" } }
+    if depth > MAX_DEPTH { fail Invalid { why: "expression too deeply nested" } }
     let token = p.tokens[p.pos].clone()
     let id: u64 = 0
     if take(mut p, "-") {
@@ -62,4 +63,15 @@ fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fail
         }
     }
     id
+}
+
+fn check_depth(nodes: Vec<Expr>) fails { Invalid } {
+    let heights: Vec<u64> = []
+    for node in nodes {
+        let height: u64 = 1
+        if node.left != NONE { height = heights[node.left] + 1 }
+        if node.right != NONE && heights[node.right] >= height { height = heights[node.right] + 1 }
+        if height > MAX_DEPTH { fail Invalid { why: "expression too deeply nested" } }
+        heights.push(height)
+    }
 }

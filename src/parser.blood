@@ -105,5 +105,6 @@ fn parse(sql: str) -> Query fails { Invalid } {
     if take(mut p, "limit") { q.limit = natural(mut p)? }
     let _ = take(mut p, ";")
     if p.tokens[p.pos].kind != "end" { fail expected(p, "end of query") }
+    check_depth(q.nodes)?
     q
 }

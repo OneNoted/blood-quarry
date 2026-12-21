@@ -14,3 +14,15 @@ test "reject incomplete queries and additional statements" {
         assert q.source == ""
     }
 }
+
+test "long left associative expression is bounded" {
+    let sql = "select n"
+    for i in 0..80 { sql.push("+1") }
+    let q = parse("$sql from t") ?? Query {}
+    assert q.source == ""
+}
+
+test "oversized limit is invalid" {
+    let q = parse("select * from t limit 18446744073709551616") ?? Query {}
+    assert q.source == ""
+}
