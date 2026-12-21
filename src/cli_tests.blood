@@ -10,3 +10,17 @@ test "malformed command arguments fail before file operations" {
         assert command(["memory","create table t(a any);select * from t"])? == "a"
     }
 }
+
+test "CLI parameter records preserve literal values" {
+    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let path = "$dir/test.qdb"
+        let sql = "create table t(a integer,b text);insert into t values(?,?)"
+        let _ = command(["--params","1,\"x,it's ?\"","db",path,sql])?
+        assert command(["--params","1","read",path,"select b from t where a=?"])? == "b\n\"x,it's ?\""
+        assert command(["--params","\"1\"","json",path,"select b from t where a=?"])? == "[]"
+        assert (command(["--params","2","db",path,"delete from t"]) ?? "error") == "error"
+        assert read_only(path,"select a from t")? == "a\n1"
+    }
+}
