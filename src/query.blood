@@ -53,14 +53,19 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
     for item in q.items {
         result.columns.push(Column { source: "", name: item.alias.clone() })
     }
+    sort_slots(mut q.order, result.columns)?
     for row in input.rows {
-        if result.rows.len() >= q.limit { break }
+        if q.order.len() == 0 && result.rows.len() >= q.limit { break }
         if q.filter != NONE && !predicate(evaluate(q, q.filter, row)?)? { continue }
         let out = Row {}
         for item in q.items {
             out.cells.push(evaluate(q, item.expr, row)?)
         }
         result.rows.push(move out)
+    }
+    if q.order.len() > 0 {
+        result.rows = sorted_rows(result.rows, q.order)
+        if q.limit < result.rows.len() { result.rows = result.rows.slice(0, q.limit) }
     }
     result
 }

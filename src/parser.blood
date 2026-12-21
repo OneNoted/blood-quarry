@@ -16,6 +16,7 @@ struct Query {
     nodes: Vec<Expr> = []
     items: Vec<Item> = []
     filter: u64 = NONE
+    order: Vec<Order> = []
     limit: u64 = NONE
 }
 
@@ -77,6 +78,7 @@ fn parse(sql: str) -> Query fails { Invalid } {
         let id = expression(mut p, mut q, 1, 0)?
         q.filter = id
     }
+    if take(mut p, "order") { q.order = order_by(mut p)? }
     if take(mut p, "limit") { q.limit = natural(mut p)? }
     let _ = take(mut p, ";")
     if p.tokens[p.pos].kind != "end" { fail expected(p, "end of query") }

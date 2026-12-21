@@ -1,0 +1,13 @@
+namespace quarry
+
+test "multi key order is stable and precedes limit" {
+    let sql = "select k as key,n,id from t order by key,2 desc limit 4"
+    let s = "k,n,id\nb,2,1\na,1,2\na,3,3\na,3,4\n,1,5"
+    assert run_query(sql, s)? == "key,n,id\n,1,5\na,3,3\na,3,4\na,1,2"
+}
+
+test "order by validates output names and indices" {
+    for term in ["0","3","a","b"] {
+        assert (run_query("select a,a from t order by $term", "a,b") ?? "") == ""
+    }
+}

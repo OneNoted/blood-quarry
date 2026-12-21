@@ -1,0 +1,61 @@
+namespace quarry
+
+struct Order { name: str = "", slot: u64 = 0, descending: bool = false }
+
+fn order_by(mut p: Parser) -> Vec<Order> fails { Invalid } {
+    require(mut p, "by")?
+    let keys: Vec<Order> = []
+    loop {
+        let key = Order {}
+        if p.tokens[p.pos].kind == "number" {
+            let n = natural(mut p)?
+            if n == 0 { fail Invalid { why: "ORDER BY positions start at 1" } }
+            key.slot = n - 1
+        } else {
+            key.name = name(mut p)?
+        }
+        key.descending = take(mut p, "desc")
+        if !key.descending { let _ = take(mut p, "asc") }
+        keys.push(move key)
+        if !take(mut p, ",") { break }
+    }
+    keys
+}
+
+fn sort_slots(mut keys: Vec<Order>, columns: Vec<Column>) fails { Invalid } {
+    for i in 0..keys.len() {
+        if keys[i].name != "" {
+            let e = Expr { op: "column", name: keys[i].name.clone() }
+            keys[i].slot = resolve(e, columns)?
+        }
+        if keys[i].slot >= columns.len() { fail Invalid { why: "ORDER BY position out of range" } }
+    }
+}
+
+fn earlier(a: Row, b: Row, keys: Vec<Order>) -> bool {
+    for key in keys {
+        let cmp = compare(a.cells[key.slot], b.cells[key.slot])
+        if cmp != 0 { return (cmp > 0) == key.descending }
+    }
+    true
+}
+
+fn sorted_rows(rows: Vec<Row>, keys: Vec<Order>) -> Vec<Row> {
+    if rows.len() < 2 { return rows.clone() }
+    let mid = rows.len() / 2
+    let a = sorted_rows(rows.slice(0, mid), keys)
+    let b = sorted_rows(rows.slice(mid, rows.len()), keys)
+    let i: u64 = 0
+    let j: u64 = 0
+    let merged: Vec<Row> = []
+    while i < a.len() || j < b.len() {
+        if j == b.len() || (i < a.len() && earlier(a[i], b[j], keys)) {
+            merged.push(a[i].clone())
+            i += 1
+        } else {
+            merged.push(b[j].clone())
+            j += 1
+        }
+    }
+    merged
+}
