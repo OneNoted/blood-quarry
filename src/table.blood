@@ -1,0 +1,47 @@
+namespace quarry
+
+struct Column { source: str, name: str }
+struct Row { cells: Vec<Value> = [] }
+struct Table { columns: Vec<Column> = [], rows: Vec<Row> = [] }
+
+fn lower(s: str) -> str {
+    std.text.ascii_lower_str(s)
+}
+
+fn table(source: str, data: str) -> Table fails { Invalid } {
+    let records = csv(data)?
+    if records.len() == 0 { fail Invalid { why: "$source: missing header" } }
+    let result = Table {}
+    for field in records[0].fields {
+        if field.value == "" { fail Invalid { why: "$source: empty column name" } }
+        for col in result.columns {
+            if lower(col.name) == lower(field.value) { fail Invalid { why: "$source: duplicate column ${field.value}" } }
+        }
+        result.columns.push(Column { source: source.clone(), name: field.value.clone() })
+    }
+    let width = result.columns.len()
+    for i in 1..records.len() {
+        let count = records[i].fields.len()
+        if count != width { fail Invalid { why: "$source: record ${i + 1} has $count fields, expected $width" } }
+        let row = Row {}
+        for field in records[i].fields { row.cells.push(decode(field)) }
+        result.rows.push(move row)
+    }
+    result
+}
+
+fn profile(t: Table) -> str {
+    let result = "column,integers,text,nulls"
+    for i in 0..t.columns.len() {
+        let numbers: u64 = 0
+        let strings: u64 = 0
+        for row in t.rows {
+            if row.cells[i].kind == "integer" { numbers += 1 }
+            if row.cells[i].kind == "text" { strings += 1 }
+        }
+        let nulls = t.rows.len() - numbers - strings
+        let name = encode(t.columns[i].name, false)
+        result.push("\n$name,$numbers,$strings,$nulls")
+    }
+    result
+}
