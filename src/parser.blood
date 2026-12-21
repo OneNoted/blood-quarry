@@ -23,6 +23,7 @@ struct Query {
     having: u64 = NONE
     order: Vec<Order> = []
     limit: u64 = NONE
+    offset: u64 = 0
 }
 
 fn take(mut p: Parser, word: str) -> bool {
@@ -102,7 +103,10 @@ fn parse(sql: str) -> Query fails { Invalid } {
         q.having = id
     }
     if take(mut p, "order") { q.order = order_by(mut p)? }
-    if take(mut p, "limit") { q.limit = natural(mut p)? }
+    if take(mut p, "limit") {
+        q.limit = natural(mut p)?
+        if take(mut p, "offset") { q.offset = natural(mut p)? }
+    }
     let _ = take(mut p, ";")
     if p.tokens[p.pos].kind != "end" { fail expected(p, "end of query") }
     check_depth(q.nodes)?

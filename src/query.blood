@@ -65,14 +65,17 @@ fn project(q: Query, row: Row) -> Row fails { Invalid } {
     out
 }
 
-fn emit(mut result: Table, mut seen: Map<str, bool>, q: Query, row: Row) fails { Invalid } {
+struct Page { seen: Map<str, bool> = Map.new(), skip: u64 = 0 }
+
+fn emit(mut result: Table, mut page: Page, q: Query, row: Row) fails { Invalid } {
     let out = project(q, row)?
     if q.distinct {
         let key = ""
         for cell in out.cells { key.push(key_part(cell)) }
-        if seen.contains(key) { return }
-        seen.insert(move key, true)
+        if page.seen.contains(key) { return }
+        page.seen.insert(move key, true)
     }
+    if page.skip > 0 { page.skip -= 1; return }
     result.rows.push(move out)
 }
 
@@ -84,7 +87,8 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
     }
     sort_slots(mut q.order, result.columns)?
     let buckets = Buckets {}
-    let seen: Map<str, bool> = Map.new()
+    let page = Page {}
+    if q.order.len() == 0 { page.skip = q.offset }
     if grouped(q) && q.groups.len() == 0 { buckets.states.push(initial(q, input.columns.len())) }
     for row in input.rows {
         if q.order.len() == 0 && result.rows.len() >= q.limit { break }
@@ -93,16 +97,21 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
             let slot = group_index(mut buckets, q, row)
             accumulate(q, row, mut buckets.states[slot])?
         }
-        else { emit(mut result, mut seen, q, row)? }
+        else { emit(mut result, mut page, q, row)? }
     }
     for state in buckets.states {
         if q.order.len() == 0 && result.rows.len() >= q.limit { break }
         if q.having != NONE && !predicate(evaluate(q, q.having, state)?)? { continue }
-        emit(mut result, mut seen, q, state)?
+        emit(mut result, mut page, q, state)?
     }
     if q.order.len() > 0 {
         result.rows = sorted_rows(result.rows, q.order)
-        if q.limit < result.rows.len() { result.rows = result.rows.slice(0, q.limit) }
+        let size = result.rows.len()
+        if q.offset >= size { result.rows = [] }
+        else {
+            let end = if q.limit < size - q.offset { q.offset + q.limit } else { size }
+            result.rows = result.rows.slice(q.offset, end)
+        }
     }
     result
 }
