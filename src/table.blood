@@ -8,6 +8,8 @@ struct Column {
     unique: bool = false
     primary: bool = false
     index_name: str = ""
+    parent: str = ""
+    parent_key: str = ""
     fallback: Value = Value {}
     has_default: bool = false
     ordered: bool = false

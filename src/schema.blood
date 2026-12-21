@@ -28,6 +28,12 @@ fn declaration(mut p: Parser, source: str) -> Column fails { Invalid } {
         } else if take(mut p, "not") {
             require(mut p, "null")?
             field.required = true
+        } else if take(mut p, "references") {
+            if field.parent != "" { fail Invalid { why: "duplicate REFERENCES" } }
+            field.parent = name(mut p)?
+            require(mut p, "(")?
+            field.parent_key = name(mut p)?
+            require(mut p, ")")?
         } else if take(mut p, "default") {
             if field.has_default { fail Invalid { why: "duplicate DEFAULT" } }
             field.has_default = true

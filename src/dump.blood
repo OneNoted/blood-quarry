@@ -11,6 +11,11 @@ fn sql_column(c: Column) -> str {
     let name = encode(c.name, true)
     let out = "$name ${c.kind}"
     if c.has_default { out.push(" DEFAULT ${sql_literal(c.fallback)}") }
+    if c.parent != "" {
+        let parent = encode(c.parent, true)
+        let key = encode(c.parent_key, true)
+        out.push(" REFERENCES $parent($key)")
+    }
     if c.primary { out.push(" PRIMARY KEY") }
     else {
         if c.required { out.push(" NOT NULL") }

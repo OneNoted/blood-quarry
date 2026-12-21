@@ -11,6 +11,11 @@ fn snapshot(db: Database) -> str {
             let field = encode(c.name, true)
             out.push("column,$field,${c.kind},${c.required},${c.unique},${c.primary}\n")
             if c.has_default { out.push("default,${export_value(c.fallback)}\n") }
+            if c.parent != "" {
+                let parent = encode(c.parent, true)
+                let key = encode(c.parent_key, true)
+                out.push("reference,$parent,$key\n")
+            }
         }
         for row in t.rows {
             out.push("row")
@@ -75,6 +80,12 @@ fn restore(data: str) -> Database fails { Invalid } {
                 col.fallback = decode(records[i].fields[1])
                 i += 1
             }
+            if i < records.len() && records[i].fields[0].value == "reference" {
+                verify_record(records[i], "reference", 3)?
+                col.parent = records[i].fields[1].value.clone()
+                col.parent_key = records[i].fields[2].value.clone()
+                i += 1
+            }
             t.columns.push(move col)
         }
         if rows > records.len() - i { fail Invalid { why: "truncated table" } }
@@ -95,6 +106,7 @@ fn restore(data: str) -> Database fails { Invalid } {
         add_index(mut db, fields[1].value, fields[2].value, fields[3].value, kind == "btree")?
         i += 1
     }
+    validate_references(db)?
     if snapshot(db) != data { fail Invalid { why: "incomplete or noncanonical snapshot" } }
     db
 }

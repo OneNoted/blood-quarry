@@ -34,6 +34,8 @@ fn alter_table(mut p: Parser, mut db: Database) fails { Invalid } {
                 fail Invalid { why: "duplicate column: $after" }
             }
         }
+        let source = db.tables[i].name.clone()
+        rename_references(mut db, source, before, after)
         db.tables[i].columns[slot].name = move after
         return
     }
@@ -42,6 +44,8 @@ fn alter_table(mut p: Parser, mut db: Database) fails { Invalid } {
     let found = lookup(db, after) ?? NONE
     if found != NONE && found != i { fail Invalid { why: "table already exists: $after" } }
     for j in 0..db.tables[i].columns.len() { db.tables[i].columns[j].source = after.clone() }
+    let previous = db.tables[i].name.clone()
+    rename_references(mut db, previous, "", after)
     db.tables[i].name = move after
 }
 

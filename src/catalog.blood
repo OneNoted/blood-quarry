@@ -59,6 +59,7 @@ fn script(mut target: Database, sql: str) -> str fails { Invalid } {
             if p.tokens[p.pos].kind != "end" { require(mut p, ";")? }
             continue
         }
+        let changed = true
         if take(mut p, "create") {
             if take(mut p, "index") { create_index(mut p, mut db)? }
             else { create_table(mut p, mut db)? }
@@ -74,9 +75,11 @@ fn script(mut target: Database, sql: str) -> str fails { Invalid } {
         } else if take(mut p, "delete") {
             change_rows(mut p, mut db, true)?
         } else {
+            changed = false
             if out != "" { out.push("\n") }
             out.push(report(mut p, db)?)
         }
+        if changed && points.len() == 0 { validate_references(db)? }
         if p.tokens[p.pos].kind != "end" { require(mut p, ";")? }
     }
     if points.len() != 0 { fail Invalid { why: "unfinished transaction" } }

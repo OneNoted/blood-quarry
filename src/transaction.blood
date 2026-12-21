@@ -20,6 +20,7 @@ fn transaction(mut p: Parser, mut db: Database, mut points: Vec<Savepoint>) -> b
     }
     if take(mut p, "commit") {
         if points.len() == 0 { fail Invalid { why: "COMMIT without BEGIN" } }
+        validate_references(db)?
         points = []
         return true
     }
