@@ -52,10 +52,10 @@ fn natural(mut p: Parser) -> u64 fails { Invalid } {
 }
 
 fn reference(mut p: Parser) -> Expr fails { Invalid } {
-    if take(mut p, "*") { return Expr { op: "*" } }
+    if take(mut p, "*") { return Expr { op: "star" } }
     let first = name(mut p)?
     if !take(mut p, ".") { return Expr { op: "column", name: move first } }
-    if take(mut p, "*") { return Expr { op: "*", source: move first } }
+    if take(mut p, "*") { return Expr { op: "star", source: move first } }
     Expr { op: "column", source: move first, name: name(mut p)? }
 }
 
@@ -65,7 +65,7 @@ fn parse(sql: str) -> Query fails { Invalid } {
     require(mut p, "select")?
     loop {
         let id = expression(mut p, mut q, 1, 0)?
-        if q.nodes[id].op == "*" { q.nodes[id].op = "expand" }
+        if q.nodes[id].op == "star" { q.nodes[id].op = "expand" }
         let alias = ""
         if q.nodes[id].op != "expand" && take(mut p, "as") { alias = name(mut p)? }
         q.items.push(Item { expr: id, alias: move alias })

@@ -18,7 +18,7 @@ fn resolve(e: Expr, cols: Vec<Column>) -> u64 fails { Invalid } {
 
 fn bind(mut q: Query, cols: Vec<Column>) fails { Invalid } {
     for i in 0..q.nodes.len() {
-        if q.nodes[i].op == "*" { fail Invalid { why: "unexpected wildcard" } }
+        if q.nodes[i].op == "star" { fail Invalid { why: "unexpected wildcard" } }
         if q.nodes[i].op == "column" {
             let slot = resolve(q.nodes[i], cols)?
             q.nodes[i].slot = slot

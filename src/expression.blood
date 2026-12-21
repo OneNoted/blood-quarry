@@ -3,6 +3,8 @@ namespace quarry
 const NONE: u64 = 18446744073709551615
 
 fn precedence(op: str) -> u64 {
+    if op == "*" || op == "/" || op == "%" { return 7 }
+    if op == "+" || op == "-" { return 6 }
     if op == "or" { return 1 }
     if op == "and" { return 2 }
     if op == "=" || op == "<>" || op == "!=" || op == "is" { return 4 }
@@ -19,7 +21,10 @@ fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fail
     if depth > 48 { fail Invalid { why: "expression too deeply nested" } }
     let token = p.tokens[p.pos].clone()
     let id: u64 = 0
-    if take(mut p, "not") {
+    if take(mut p, "-") {
+        let child = expression(mut p, mut q, 8, depth + 1)?
+        id = append_expr(mut q, Expr { op: "neg", left: child })
+    } else if take(mut p, "not") {
         let child = expression(mut p, mut q, 3, depth + 1)?
         id = append_expr(mut q, Expr { op: "not", left: child })
     } else if take(mut p, "(") {

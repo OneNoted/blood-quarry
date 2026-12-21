@@ -1,0 +1,29 @@
+namespace quarry
+
+fn numeric(v: Value) -> i64 fails { Invalid } {
+    if v.kind != "integer" { fail Invalid { why: "expected integer, found ${v.kind}" } }
+    v.number
+}
+
+fn add(a: i64, b: i64) -> i64 fails { Invalid } {
+    if (b > 0 && a > MAX_INT - b) || (b < 0 && a < -MAX_INT - b) {
+        fail Invalid { why: "integer overflow" }
+    }
+    a + b
+}
+
+fn magnitude(n: i64) -> i64 {
+    if n < 0 { -n } else { n }
+}
+
+fn arithmetic(op: str, a: i64, b: i64) -> Value fails { Invalid } {
+    if op == "+" { return integer(add(a, b)?) }
+    if op == "-" { return integer(add(a, -b)?) }
+    if op == "*" {
+        if b != 0 && magnitude(a) > MAX_INT / magnitude(b) { fail Invalid { why: "integer overflow" } }
+        return integer(a * b)
+    }
+    if b == 0 { return Value {} }
+    if op == "/" { return integer(a / b) }
+    integer(a % b)
+}

@@ -19,6 +19,10 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
     if e.op == "column" { return row.cells[e.slot].clone() }
     if e.op == "literal" { return e.literal.clone() }
     let a = evaluate(q, e.left, row)?
+    if e.op == "neg" {
+        if a.kind == "null" { return Value {} }
+        return integer(-numeric(a)?)
+    }
     if e.op == "isnull" { return truth(a.kind == "null") }
     if e.op == "notnull" { return truth(a.kind != "null") }
     if e.op == "not" {
@@ -35,6 +39,7 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
     }
     let b = evaluate(q, e.right, row)?
     if a.kind == "null" || b.kind == "null" { return Value {} }
+    if precedence(e.op) >= 6 { return arithmetic(e.op, numeric(a)?, numeric(b)?)? }
     let cmp = compare(a, b)
     if e.op == "=" { return truth(cmp == 0) }
     if e.op == "!=" || e.op == "<>" { return truth(cmp != 0) }

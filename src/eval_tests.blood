@@ -10,3 +10,14 @@ test "not binds after comparison and before and" {
     assert (run_query("select n from t where n", "n\nx") ?? "") == ""
     assert run_query("select n from t where 1 or n", "n\nx")? == "n\nx"
 }
+
+test "integer operators and precedence" {
+    let sql = "select -(n+2)*3,n-2*3,n/2,n%2,n/0 from t"
+    assert run_query(sql, "n\n-5\n\n")? == "expr1,expr2,expr3,expr4,expr5\n9,-11,-2,-1,\n,,,,"
+}
+
+test "arithmetic refuses overflow or text" {
+    for expr in ["n+1","-n-1","n*-2","'1'+n"] {
+        assert (run_query("select $expr from t", "n\n9223372036854775807") ?? "") == ""
+    }
+}
