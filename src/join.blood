@@ -22,24 +22,32 @@ fn joins(mut p: Parser) -> Vec<Join> fails { Invalid } {
     list
 }
 
-fn hash_join(left: Table, right: Table, spec: Join) -> Table fails { Invalid } {
-    let result = Table { columns: left.columns.clone() }
-    for col in left.columns {
+struct JoinPlan { columns: Vec<Column>, probe: u64, build: u64, index: u64 }
+
+fn plan_join(left: Vec<Column>, right: Table, spec: Join) -> JoinPlan fails { Invalid } {
+    let result = Table { columns: left.clone() }
+    for col in left {
         if lower(col.source) == lower(spec.source) { fail Invalid { why: "duplicate source: ${spec.source}" } }
     }
     for col in right.columns { result.columns.push(col.clone()) }
-    let width = left.columns.len()
+    let width = left.len()
     let x = resolve(spec.a, result.columns)?
     let y = resolve(spec.b, result.columns)?
     if (x < width) == (y < width) { fail Invalid { why: "ON must compare opposite sides of JOIN" } }
     let a = if x < width { x } else { y }
     let b = if x < width { y - width } else { x - width }
-    let existing = index_for(right, b)
+    JoinPlan { columns: move result.columns, probe: a, build: b, index: index_for(right, b) }
+}
+
+fn hash_join(left: Table, right: Table, spec: Join) -> Table fails { Invalid } {
+    let plan = plan_join(left.columns, right, spec)?
+    let result = Table { columns: plan.columns.clone() }
+    let existing = plan.index
     if existing != NONE {
-        probe(mut result, left, right, right.indexes[existing], a, spec.preserve)
+        probe(mut result, left, right, right.indexes[existing], plan.probe, spec.preserve)
     } else {
-        let index = build_index(right, b)?
-        probe(mut result, left, right, index, a, spec.preserve)
+        let index = build_index(right, plan.build)?
+        probe(mut result, left, right, index, plan.probe, spec.preserve)
     }
     result
 }

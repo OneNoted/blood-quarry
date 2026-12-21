@@ -21,3 +21,16 @@ test "index probes retain residual predicates and type identity" {
     assert memory("$sql select a from t where a=1 or b=1")? == "a\n1\n2"
     assert (memory("$sql select a from t where b=9 and 'bad'") ?? "error") == "error"
 }
+
+test "explain binds without running projection" {
+    let s = memory("$PAIRS explain select a+'bad' from t where a=1")?
+    assert s == "operator,detail\nlookup,t primary a\nfilter,where\nproject,1 columns"
+    assert (memory("$PAIRS explain select * from t order by missing") ?? "") == ""
+}
+
+test "explain distinguishes built and stored join indexes" {
+    let sql = "$PAIRS create table r(id integer);"
+    let plan = "explain select t.a,count(*) as n from t left join r on t.a=r.id group by t.a order by n"
+    assert memory("$sql $plan")?.contains("left join,r build id")
+    assert memory("$sql create index idx on r(id); $plan")?.contains("left join,r idx")
+}
