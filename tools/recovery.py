@@ -1,3 +1,4 @@
+import csv
 import errno
 import fcntl
 import os
@@ -6,6 +7,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import zlib
 from pathlib import Path
 
 
@@ -104,8 +106,45 @@ def partial_write(path):
         raise AssertionError("reopen after short write failed")
 
 
+def verify_pages(root):
+    path = root / "large.qdb"
+    source = root / "large.csv"
+    with source.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["id", "body"])
+        writer.writerow([1, 'a,å"\n' * 12000])
+    run("import", path, "notes", source)
+    data = path.read_bytes()
+    header, payload = data.split(b"\n", 1)
+    format_name, version, page_size, size, *checksums = header.split(b",")
+    if (format_name, version, page_size, int(size)) != (b"quarry-pages", b"1", b"4096", len(payload)):
+        raise AssertionError("invalid page manifest")
+    pages = list(csv.DictReader(run("pages", path).decode().splitlines()))
+    if len(pages) != len(checksums) or len(pages) < 16:
+        raise AssertionError("unexpected page count")
+    for number, (page, checksum) in enumerate(zip(pages, checksums), 1):
+        start = int(page["file_offset"])
+        block = data[start:start + int(page["bytes"])]
+        if zlib.adler32(block) != int(checksum) or int(checksum) != int(page["adler32"]):
+            raise AssertionError(("incorrect checksum", number))
+    for page in [pages[0], pages[len(pages) // 2], pages[-1]]:
+        offset = int(page["file_offset"]) + int(page["bytes"]) - 1
+        damaged = bytearray(data)
+        damaged[offset] ^= 1
+        path.write_bytes(damaged)
+        result = subprocess.run(command("integrity", path), capture_output=True, timeout=10)
+        if result.returncode != 2 or f"page {page['page']}".encode() not in result.stderr:
+            raise AssertionError(("wrong damage location", page, result))
+    path.write_bytes(payload)
+    run("upgrade", path)
+    if path.read_bytes() != data or Path(f"{path}.legacy").read_bytes() != payload:
+        raise AssertionError("upgrade failed to preserve the original")
+    print(f"Verified {len(pages)} pages, corruption detection and upgrade")
+
+
 def main():
     with tempfile.TemporaryDirectory() as root:
+        verify_pages(Path(root))
         for name in ["serialize", "interrupt", "partial"]:
             path = Path(root) / f"{name}.qdb"
             run("db", path, "create table t(id integer primary key,n any);insert into t values(1,0)")
