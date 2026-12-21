@@ -17,6 +17,7 @@ fn resolve(e: Expr, cols: Vec<Column>) -> u64 fails { Invalid } {
 }
 
 fn bind(mut q: Query, cols: Vec<Column>) fails { Invalid } {
+    prepare_windows(mut q, cols)?
     for i in 0..q.nodes.len() {
         if q.nodes[i].op == "star" { fail Invalid { why: "unexpected wildcard" } }
         if q.nodes[i].op == "column" {
@@ -97,17 +98,24 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
     if q.order.len() == 0 { page.skip = q.offset }
     if grouped(q) && q.groups.len() == 0 { buckets.states.push(initial(q, input.columns.len())) }
     let access = plan_access(q, input)
+    let pending: Vec<Row> = []
     loop {
         if q.order.len() == 0 && result.rows.len() >= q.limit { break }
         let position = advance(mut access, input)
         if position == NONE { break }
         let row = input.rows[position]
         if q.filter != NONE && !predicate(evaluate(q, q.filter, row)?)? { continue }
-        if grouped(q) {
+        if q.windows.len() > 0 { pending.push(row.clone()) }
+        else if grouped(q) {
             let slot = group_index(mut buckets, q, row)
             accumulate(q, row, mut buckets, slot)?
         }
         else { emit(mut result, mut page, q, row)? }
+    }
+    for window in q.windows { rank_rows(mut pending, q.nodes[window.id].name, window) }
+    for row in pending {
+        if q.order.len() == 0 && result.rows.len() >= q.limit { break }
+        emit(mut result, mut page, q, row)?
     }
     for state in buckets.states {
         if q.order.len() == 0 && result.rows.len() >= q.limit { break }

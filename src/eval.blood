@@ -16,7 +16,7 @@ fn truth(x: bool) -> Value {
 
 fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
     let e = q.nodes[id]
-    if e.op == "column" || e.op == "aggregate" { return row.cells[e.slot].clone() }
+    if e.op == "window" || e.op == "column" || e.op == "aggregate" { return row.cells[e.slot].clone() }
     if e.op == "literal" { return e.literal.clone() }
     if e.op == "case" {
         let i: u64 = 0

@@ -68,6 +68,7 @@ fn explain(db: Database, mut q: Query) -> str fails { Invalid } {
     }
     out.push(steps)
     if q.filter != NONE { out.push("\nfilter,where") }
+    for window in q.windows { out.push("\nwindow,${q.nodes[window.id].name}") }
     if grouped(q) { out.push("\ngroup,${q.groups.len()} keys") }
     if q.having != NONE { out.push("\nfilter,having") }
     out.push("\nproject,${schema.columns.len()} columns")

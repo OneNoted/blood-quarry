@@ -1,0 +1,79 @@
+namespace quarry
+
+struct Window {
+    id: u64
+    partition: Vec<Order> = []
+    order: Vec<Order> = []
+}
+
+fn window_call(mut p: Parser, mut q: Query, op: str) -> u64 fails { Invalid } {
+    require(mut p, ")")?
+    require(mut p, "over")?
+    require(mut p, "(")?
+    let id = append_expr(mut q, Expr { op: "window", name: op.clone() })
+    let window = Window { id: id }
+    if take(mut p, "partition") {
+        require(mut p, "by")?
+        loop {
+            window.partition.push(Order { name: name(mut p)? })
+            if !take(mut p, ",") { break }
+        }
+    }
+    if take(mut p, "order") {
+        window.order = order_by(mut p)?
+        for key in window.order {
+            if key.name == "" { fail Invalid { why: "window ordering requires column names" } }
+        }
+    }
+    require(mut p, ")")?
+    q.windows.push(move window)
+    id
+}
+
+fn prepare_windows(mut q: Query, columns: Vec<Column>) fails { Invalid } {
+    if q.windows.len() == 0 { return }
+    if grouped(q) || q.items.len() == 0 { fail Invalid { why: "windows require an ungrouped SELECT" } }
+    for i in 0..q.windows.len() {
+        let id = q.windows[i].id
+        q.nodes[id].slot = columns.len() + i
+        sort_slots(mut q.windows[i].partition, columns)?
+        sort_slots(mut q.windows[i].order, columns)?
+    }
+}
+
+fn peers(a: Row, b: Row, keys: Vec<Order>) -> bool {
+    for key in keys {
+        if compare(a.cells[key.slot], b.cells[key.slot]) != 0 { return false }
+    }
+    true
+}
+
+fn rank_rows(mut rows: Vec<Row>, op: str, window: Window) {
+    if rows.len() == 0 { return }
+    let marker = rows[0].cells.len()
+    let keys = window.partition.clone()
+    for key in window.order { keys.push(key.clone()) }
+    let tagged: Vec<Row> = []
+    for i in 0..rows.len() {
+        let copy = rows[i].clone()
+        copy.cells.push(integer(i.to_i64()))
+        tagged.push(move copy)
+    }
+    let ordered = sorted_rows(tagged, keys)
+    let start: u64 = 0
+    let rank: i64 = 1
+    let dense: i64 = 1
+    for i in 0..ordered.len() {
+        if i == 0 || !peers(ordered[i], ordered[i - 1], window.partition) {
+            start = i
+            rank = 1
+            dense = 1
+        } else if !peers(ordered[i], ordered[i - 1], window.order) {
+            rank = (i - start + 1).to_i64()
+            dense += 1
+        }
+        let pos = ordered[i].cells[marker].number.to_u64()
+        let n = if op == "rank" { rank } else if op == "dense_rank" { dense } else { (i - start + 1).to_i64() }
+        rows[pos].cells.push(integer(n))
+    }
+}
