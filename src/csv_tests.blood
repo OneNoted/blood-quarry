@@ -1,0 +1,21 @@
+namespace quarry
+
+test "fields preserve quotes and multiline text" {
+    let data = csv("a,b,\r\n\"x,\"\"y\"\"\",\"å\nb\",")?
+    assert data.len() == 2
+    assert render(data[0]) == "a,b,"
+    assert data[1].fields[0].value == "x,\"y\""
+    assert render(data[1]) == "\"x,\"\"y\"\"\",\"å\nb\","
+}
+
+test "reject damaged quotes" {
+    for text in ["\"abc", "ab\"c", "\"a\"b"] {
+        let records = csv(text) ?? []
+        assert records.len() == 0
+    }
+}
+
+test "empty input differs from one empty row" {
+    assert csv("")?.len() == 0
+    assert csv("\n")?.len() == 1
+}

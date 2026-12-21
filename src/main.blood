@@ -1,0 +1,23 @@
+namespace quarry
+
+const USAGE: str = "usage: quarry normalize FILE"
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "--help" {
+            std.sys.Stdio.println(USAGE)
+            return 0
+        }
+        try {
+            if args.len() != 2 || args[0] != "normalize" { fail Invalid { why: USAGE } }
+            let data = std.sys.Fs.read_text(args[1])?
+            let rows = csv(data)?
+            for row in rows { std.sys.Stdio.println(render(row)) }
+            0u8
+        } catch {
+            Invalid { why } => { std.sys.Stdio.eprintln(why); 2u8 },
+            std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 },
+        }
+    }
+}
