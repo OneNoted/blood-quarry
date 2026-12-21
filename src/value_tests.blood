@@ -1,0 +1,18 @@
+namespace quarry
+
+test "numbers retain canonical representation" {
+    assert infer("-27").number == -27
+    assert infer("0").kind == "integer"
+    assert infer("9223372036854775807").number == MAX_INT
+    for s in ["00", "-0", "1.5", "+5", "9223372036854775808", " 3", "-"] {
+        assert infer(s).kind == "text"
+    }
+}
+
+test "CSV preserves typed values" {
+    let rows = csv(",\"\",\"2\",2")?
+    assert decode(rows[0].fields[0]).kind == "null"
+    assert export_value(decode(rows[0].fields[1])) == "\"\""
+    assert export_value(decode(rows[0].fields[2])) == "\"2\""
+    assert export_value(decode(rows[0].fields[3])) == "2"
+}
