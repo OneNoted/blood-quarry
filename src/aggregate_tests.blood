@@ -43,3 +43,11 @@ test "per-aggregate filters keep empty groups and skip invalid values" {
     assert run_query(sql,s)? == "k,total,bad\na,1,1\nb,,1"
     assert (run_query("select count(*) filter(where min(n)) from t",s) ?? "") == ""
 }
+
+test "distinct aggregate sets isolate groups and expressions" {
+    let sql = "select k,count(distinct n),sum(distinct n) filter(where ok),count(n) from t group by k"
+    let s = "k,n,ok\na,1,1\na,1,1\na,2,0\nb,1,1\nb,,1"
+    assert run_query(sql,s)? == "k,expr2,expr3,expr4\na,2,1,3\nb,1,1,1"
+    assert run_query("select count(distinct n) as c from t","n\n1\n\"1\"\n1")? == "c\n2"
+    assert (run_query("select count(distinct *) from t",s) ?? "") == ""
+}

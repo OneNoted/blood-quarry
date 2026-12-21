@@ -104,7 +104,7 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
         if q.filter != NONE && !predicate(evaluate(q, q.filter, row)?)? { continue }
         if grouped(q) {
             let slot = group_index(mut buckets, q, row)
-            accumulate(q, row, mut buckets.states[slot])?
+            accumulate(q, row, mut buckets, slot)?
         }
         else { emit(mut result, mut page, q, row)? }
     }
