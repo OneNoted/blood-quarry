@@ -4,21 +4,22 @@ Query CSV files with a small relational database written in Blood.
 
 ## Build
 
-Run `sh tools/bootstrap.sh` to build the pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter. You need Git, Cargo and Rust with the 2024 edition on Linux.
+Install [mise](https://mise.jdx.dev/) and Git on Linux. Mise installs Rust, Python and a pinned [Transfusion](https://github.com/AfkaraLP/transfusion) interpreter.
 
 ```sh
-.tools/blood check
-.tools/blood test
-.tools/blood run -- --help
+mise install
+mise run test
+mise run oracle
+mise run run -- --help
 ```
 
-Run `.tools/blood run -- normalize examples/orders.csv` to validate quoting and convert record separators to LF. Errors report zero-based byte offsets.
+Run `mise run run -- normalize examples/orders.csv` to validate quoting and convert record separators to LF. Errors report zero-based byte offsets.
 
 ## Query files
 
 ```sh
-.tools/blood run -- profile examples/orders.csv
-.tools/blood run -- 'select region, units as total from orders limit 2' examples/orders.csv
+mise run run -- profile examples/orders.csv
+mise run run -- 'select region, units as total from orders limit 2' examples/orders.csv
 ```
 
 The FROM name labels the file. Quote unusual names with double quotes. Column matching ignores ASCII case. A table needs a header with distinct nonempty names and a consistent field count.
