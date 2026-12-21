@@ -30,3 +30,16 @@ pub fn serialize(db: Database) -> str {
 pub fn deserialize(bytes: str) -> Database fails { Invalid } {
     restore(unpack(bytes)?)?
 }
+
+pub fn append_rows(mut db: Database, source: str, batch: ResultSet) -> u64 fails { Invalid } {
+    let slot = lookup(db, source)?
+    let incoming = Table { rows: batch.rows.clone() }
+    for name in batch.columns {
+        incoming.columns.push(Column { source: source.clone(), name: name.clone() })
+    }
+    for row in batch.rows {
+        if row.cells.len() != batch.columns.len() { fail Invalid { why: "invalid batch row width" } }
+        for cell in row.cells { validate_parameter(cell)? }
+    }
+    append_batch(mut db, slot, incoming)?
+}
