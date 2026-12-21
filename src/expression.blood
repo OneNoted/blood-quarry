@@ -8,7 +8,7 @@ fn precedence(op: str) -> u64 {
     if op == "+" || op == "-" { return 6 }
     if op == "or" { return 1 }
     if op == "and" { return 2 }
-    if op == "in" || op == "like" || op == "not" || op == "=" || op == "<>" || op == "!=" || op == "is" { return 4 }
+    if op == "between" || op == "in" || op == "like" || op == "not" || op == "=" || op == "<>" || op == "!=" || op == "is" { return 4 }
     if op == "<" || op == ">" || op == "<=" || op == ">=" { return 5 }
     0
 }
@@ -57,9 +57,15 @@ fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fail
         p.pos += 1
         if op == "not" {
             if take(mut p, "in") { op = "notin" }
+            else if take(mut p, "between") { op = "notbetween" }
             else { require(mut p, "like")?; op = "notlike" }
         }
-        if op == "in" || op == "notin" {
+        if op == "between" || op == "notbetween" {
+            let lo = expression(mut p, mut q, rank + 1, depth + 1)?
+            require(mut p, "and")?
+            let hi = expression(mut p, mut q, rank + 1, depth + 1)?
+            id = append_expr(mut q, Expr { op: op, left: id, args: [lo, hi] })
+        } else if op == "in" || op == "notin" {
             let args = in_list(mut p, mut q, depth)?
             id = append_expr(mut q, Expr { op: op, left: id, args: move args })
         } else if op == "is" {

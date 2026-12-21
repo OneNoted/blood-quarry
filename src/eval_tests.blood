@@ -37,3 +37,10 @@ test "in lists preserve unknown for nonmatching nullable candidates" {
     assert run_query(sql,s)? == "expr1,expr2,expr3\n1,0,0\n,0,0\n,,0\n,1,0"
     assert run_query("select n from t where n not in (3,'2')",s)? == "n\n2"
 }
+
+test "between keeps inclusive endpoints and respects logical and" {
+    let sql = "select n from t where n between 2-1 and 2+1 and n<>2"
+    assert run_query(sql,"n\n0\n1\n2\n3\n4")? == "n\n1\n3"
+    let s = "select n not between null and 2 as outside from t"
+    assert run_query(s,"n\n2\n3\n\n")? == "outside\n\n1\n"
+}

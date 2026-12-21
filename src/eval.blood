@@ -28,6 +28,15 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
         return Value {}
     }
     let a = evaluate(q, e.left, row)?
+    if e.op == "between" || e.op == "notbetween" {
+        if a.kind == "null" { return Value {} }
+        let lo = evaluate(q, e.args[0], row)?
+        if lo.kind != "null" && compare(a, lo) < 0 { return truth(e.op == "notbetween") }
+        let hi = evaluate(q, e.args[1], row)?
+        if hi.kind != "null" && compare(a, hi) > 0 { return truth(e.op == "notbetween") }
+        if lo.kind == "null" || hi.kind == "null" { return Value {} }
+        return truth(e.op == "between")
+    }
     if e.op == "in" || e.op == "notin" {
         let unknown = false
         for id in e.args {
