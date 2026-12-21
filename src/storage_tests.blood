@@ -51,3 +51,20 @@ test "read only accepts reports without opening a lock file" {
         assert std.sys.Fs.read_text(path)? == snapshot(db)
     }
 }
+
+test "backup refuses replacement and preserves independent contents" {
+    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
+        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let src = "$dir/src.qdb"
+        let dst = "$dir/copy.qdb"
+        let _ = store(src, Operation { sql: PAIRS })?
+        let summary = backup(src,dst)?
+        assert summary.contains("ok,pages-v1")
+        assert read_snapshot(src)? == read_snapshot(dst)?
+        let _ = store(src, Operation { sql: "delete from t" })?
+        assert (backup(src,dst) ?? "exists") == "exists"
+        assert read_only(dst,"select count(*) as n from t")? == "n\n3"
+        assert read_only(src,"select count(*) as n from t")? == "n\n0"
+    }
+}

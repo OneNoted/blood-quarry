@@ -2,15 +2,22 @@ namespace quarry
 
 struct Operation { sql: str = "", source: str = "", file: str = "" }
 
-fn store(path: str, op: Operation) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn writer_lock(path: str) -> std.os.Fd needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let lock = "$path.lock"
     if std.sys.Fs.exists(lock)? {
         let meta = std.sys.Fs.stat(lock)?
         if !(meta.kind is .File) || meta.len != 0 { fail Invalid { why: "unexpected lock file: $lock" } }
     }
     let guard = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(lock), .Append, 384)?
+    try { std.sys.Fs.lock(guard, .Exclusive)? } catch {
+        e => { let _ = try std.sys.Fs.close(move guard); fail e },
+    }
+    guard
+}
+
+fn store(path: str, op: Operation) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let guard = writer_lock(path)?
     defer { let _ = try std.sys.Fs.close(move guard) }
-    std.sys.Fs.lock(guard, .Exclusive)?
     let db = Database {}
     let previous = ""
     if std.sys.Fs.exists(path)? {
@@ -30,6 +37,10 @@ fn store(path: str, op: Operation) -> str needs { std.sys.Fs } fails { Invalid, 
 }
 
 fn publish(path: str, data: str) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    publish_snapshot(path, data, false)?
+}
+
+fn publish_snapshot(path: str, data: str, exclusive: bool) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let parent = std.path.parent(path) ?? "."
     let dir = std.sys.Fs.open(if parent == "" { "." } else { parent.clone() }, .Read)?
     defer { let _ = try std.sys.Fs.close(move dir) }
@@ -46,7 +57,16 @@ fn publish(path: str, data: str) needs { std.sys.Fs } fails { Invalid, std.sys.I
     }
     std.sys.Fs.close(move fd)?
     if std.sys.Fs.read_text(staged)? != data { fail Invalid { why: "snapshot write failed" } }
-    std.sys.Fs.rename(staged, path)?
+    if exclusive {
+        let options = std.sys.CopyOptions { overwrite: .FailIfExists }
+        let _ = std.sys.Fs.copy_file_with(staged, path, options)?
+        let copy = std.sys.Fs.open(path, .Read)?
+        defer { let _ = try std.sys.Fs.close(move copy) }
+        std.sys.Fs.sync(copy, .Stable)?
+        if read_snapshot(path)? != data { fail Invalid { why: "backup verification failed" } }
+    } else {
+        std.sys.Fs.rename(staged, path)?
+    }
     std.sys.Fs.sync(dir, .Stable)?
 }
 
@@ -66,4 +86,13 @@ fn read_only(path: str, sql: str) -> str needs { std.sys.Fs } fails { Invalid, s
         if p.tokens[p.pos].kind != "end" { require(mut p, ";")? }
     }
     out
+}
+
+fn backup(source: str, target: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let data = read_snapshot(source)?
+    let summary = integrity(data, false)?
+    let guard = writer_lock(target)?
+    defer { let _ = try std.sys.Fs.close(move guard) }
+    publish_snapshot(target, data, true)?
+    summary
 }
