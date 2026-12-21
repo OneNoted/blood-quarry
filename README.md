@@ -77,6 +77,16 @@ mise run run -- memory "create table t(n integer); insert into t values(3); sele
 
 Start with a fresh path for the warehouse example. Read the [0.2.0 release notes](docs/releases/v0.2.0.md) for transaction boundaries, schema constraints, lock handling and recovery limits.
 
+## Import and inspect CSV data
+
+```sh
+mise run run -- import sales.qdb orders examples/orders.csv
+mise run run -- db sales.qdb "create index by_region on orders(region); show indexes"
+mise run run -- db sales.qdb "explain select id from orders where region='West'"
+```
+
+Use a fresh path. Imports append to existing tables. The [0.3.0 release notes](docs/releases/v0.3.0.md) cover index selection, snapshot compatibility and saved report tables.
+
 ## Scope
 
 CSV mode runs one read-only query at a time. It holds inputs, joins and sorted results in memory. Start with small extracts, especially if both sides of a join contain repeated keys. Errors go to stderr with exit status 1 for I/O and 2 for invalid data or queries.
