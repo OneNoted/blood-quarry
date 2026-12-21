@@ -18,6 +18,15 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
     let e = q.nodes[id]
     if e.op == "column" || e.op == "aggregate" { return row.cells[e.slot].clone() }
     if e.op == "literal" { return e.literal.clone() }
+    if e.op == "case" {
+        let i: u64 = 0
+        while i + 1 < e.args.len() {
+            if predicate(evaluate(q, e.args[i], row)?)? { return evaluate(q, e.args[i + 1], row)? }
+            i += 2
+        }
+        if i < e.args.len() { return evaluate(q, e.args[i], row)? }
+        return Value {}
+    }
     let a = evaluate(q, e.left, row)?
     if e.op == "unary" { return unary(e.name, a)? }
     if e.op == "coalesce" {

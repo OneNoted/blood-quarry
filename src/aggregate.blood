@@ -25,6 +25,7 @@ fn check_grouped(q: Query, id: u64) fails { Invalid } {
     }
     if e.left != NONE { check_grouped(q, e.left)? }
     if e.right != NONE { check_grouped(q, e.right)? }
+    for arg in e.args { check_grouped(q, arg)? }
 }
 
 fn initial(q: Query, width: u64) -> Row {

@@ -2,6 +2,7 @@ namespace quarry
 
 struct Parser { tokens: Vec<Token>, pos: u64 = 0 }
 struct Expr {
+    args: Vec<u64> = []
     op: str
     slot: u64 = 0
     source: str = ""

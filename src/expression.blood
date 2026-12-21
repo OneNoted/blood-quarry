@@ -31,6 +31,8 @@ fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fail
     } else if take(mut p, "(") {
         id = expression(mut p, mut q, 1, depth + 1)?
         require(mut p, ")")?
+    } else if take(mut p, "case") {
+        id = case_expression(mut p, mut q, depth)?
     } else if take(mut p, "null") {
         id = append_expr(mut q, Expr { op: "literal" })
     } else if token.kind == "number" {
@@ -72,7 +74,24 @@ fn check_depth(nodes: Vec<Expr>) fails { Invalid } {
         let height: u64 = 1
         if node.left != NONE { height = heights[node.left] + 1 }
         if node.right != NONE && heights[node.right] >= height { height = heights[node.right] + 1 }
+        for arg in node.args {
+            if heights[arg] >= height { height = heights[arg] + 1 }
+        }
         if height > MAX_DEPTH { fail Invalid { why: "expression too deeply nested" } }
         heights.push(height)
     }
+}
+
+fn case_expression(mut p: Parser, mut q: Query, depth: u64) -> u64 fails { Invalid } {
+    let args: Vec<u64> = []
+    require(mut p, "when")?
+    loop {
+        args.push(expression(mut p, mut q, 1, depth + 1)?)
+        require(mut p, "then")?
+        args.push(expression(mut p, mut q, 1, depth + 1)?)
+        if !take(mut p, "when") { break }
+    }
+    if take(mut p, "else") { args.push(expression(mut p, mut q, 1, depth + 1)?) }
+    require(mut p, "end")?
+    append_expr(mut q, Expr { op: "case", args: move args })
 }
