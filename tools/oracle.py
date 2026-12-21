@@ -53,6 +53,30 @@ def warehouse(directory):
     print("Verified snapshot reopen, rollback, mutation and failure isolation")
 
 
+def indexed(db, directory, queries):
+    path = directory / "catalog.qdb"
+    cli = ["transfusion", "run", "--"]
+    for table in ["items", "labels"]:
+        subprocess.check_output([*cli, "import", path, table, directory / f"{table}.csv"], timeout=30)
+    query = "select id,name from items where n=3 order by id"
+    check(db, query, database=path)
+    ddl = "create index by_number on items(n); create index by_label on labels(n);"
+    db.executescript(ddl)
+    subprocess.check_output([*cli, "db", path, ddl], timeout=30)
+    for sql in [query, *queries]:
+        check(db, sql, database=path)
+    transform = """
+        create table report as select id,n from items where n=3;
+        insert into report select id,n from items where n=22;
+        alter table report rename column n to units;
+        drop index by_number;
+    """
+    db.executescript(transform)
+    subprocess.check_output([*cli, "db", path, transform], timeout=30)
+    check(db, "select id,units from report order by id", database=path)
+    print("Verified bulk imports, indexed queries and materialized reports")
+
+
 def main():
     rng = random.Random(231)
     names = [None, "Å", 'a"b', "c,d", "y\nx", "lower", "two words"]
@@ -86,6 +110,7 @@ def main():
         ]
         for sql in joins:
             check(db, sql, path, labels)
+        indexed(db, Path(dirname), joins)
         print(f"Matched SQLite for {len(queries) + len(joins)} queries")
 
 
