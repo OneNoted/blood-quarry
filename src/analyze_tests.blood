@@ -18,3 +18,17 @@ test "analyze distinguishes grouped input from result counts and runs expression
     assert report.contains("row visits,3\nmatched rows,2\ngroups,2\nprojected rows,2\noutput rows,1")
     assert (memory("$PAIRS explain analyze select 'x'+a from t") ?? "error") == "error"
 }
+
+test "conjunctive bounds tighten before seeking and contradictions skip all leaves" {
+    let sql = "$PAIRS explain analyze select a from t where "
+    assert memory("${sql}a>=1 and (1<a and 3>a)")?.contains("range candidates,1")
+    assert memory("${sql}a>=1 and a<1")?.contains("leaf visits,0")
+    assert memory("${sql}a between 1 and 2 and a>1")?.contains("range candidates,1")
+}
+
+test "residual expressions preserve their evaluation order" {
+    let sql = "$PAIRS select a from t where a>=1 and 'bad' and a>3"
+    assert (memory(sql) ?? "error") == "error"
+    let nullable = "$PAIRS create index idx on t(b) using btree;"
+    assert memory("$nullable explain analyze select a from t where b>=1 and b<2")?.contains("range candidates,1")
+}

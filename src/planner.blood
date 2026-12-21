@@ -12,7 +12,7 @@ fn plan_access(q: Query, t: Table) -> Access {
     let id = q.filter
     while q.nodes[id].op == "and" { id = q.nodes[id].left }
     let e = q.nodes[id]
-    if e.op != "=" { return range_access(q, t, id) }
+    if e.op != "=" { return range_access(q, t) }
     let col = e.left
     let val = e.right
     if q.nodes[col].op == "literal" { col = e.right; val = e.left }
