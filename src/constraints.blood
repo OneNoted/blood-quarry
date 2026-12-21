@@ -15,6 +15,7 @@ fn read_check(mut p: Parser) -> str fails { Invalid } {
     let text = ""
     for i in start..end {
         let t = p.tokens[i]
+        if t.kind == "bound" { fail Invalid { why: "parameter in CHECK" } }
         if i != start { text.push(" ") }
         if t.kind == "string" { text.push(sql_literal(string_value(t.text))) }
         else if t.kind == "identifier" { text.push(encode(t.text, true)) }

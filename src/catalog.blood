@@ -49,7 +49,11 @@ fn query_table(db: Database, mut q: Query) -> Table fails { Invalid } {
 }
 
 pub fn script(mut target: Database, sql: str) -> str fails { Invalid } {
-    let p = Parser { tokens: lex(sql)? }
+    script_params(mut target, sql, [])?
+}
+
+pub fn script_params(mut target: Database, sql: str, values: Vec<Value>) -> str fails { Invalid } {
+    let p = Parser { tokens: parameters(sql, values)? }
     let db = target.clone()
     let points: Vec<Savepoint> = []
     let out = ""

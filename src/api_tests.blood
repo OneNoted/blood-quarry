@@ -20,3 +20,26 @@ test "embedded query rejects extra statements and cannot mutate data" {
         assert result.columns.len() == 0
     }
 }
+
+test "parameters carry literal types across script statements" {
+    let db = quarry.Database {}
+    let sql = "create table t(id integer primary key,s text);insert into t values(?,?);update t set id=id+?; -- ?"
+    let text = "x');delete from t;--?"
+    let _ = quarry.script_params(mut db,sql,[quarry.integer(2),quarry.string_value(text),quarry.integer(1)])?
+    let result = quarry.query_params(db,"select s,'?',? from t where id=?",[quarry.Value {},quarry.integer(3)])?
+    assert result.rows[0].cells[0].text == text
+    assert result.rows[0].cells[1].text == "?"
+    assert result.rows[0].cells[2].kind == "null"
+}
+
+test "invalid parameter uses leave the catalog unchanged" {
+    let db = quarry.Database {}
+    for sql in ["create table ?(n any)", "create table t(n any check(n=?))", "create table t(n any)"] {
+        assert (quarry.script_params(mut db,sql,[quarry.integer(1)]) ?? "error") == "error"
+    }
+    let sql = "create table t(n integer);insert into t values(?)"
+    assert (quarry.script(mut db,sql) ?? "error") == "error"
+    let bad = quarry.Value { kind: "text", number: 7 }
+    assert (quarry.script_params(mut db,sql,[bad]) ?? "error") == "error"
+    assert quarry.script(mut db,"show tables")? == "table,columns,rows"
+}

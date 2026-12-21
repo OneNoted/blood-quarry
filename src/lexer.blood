@@ -1,6 +1,6 @@
 namespace quarry
 
-struct Token { kind: str, text: str, at: u64 }
+struct Token { value: Value = Value {}, kind: str, text: str, at: u64 }
 
 fn lex(sql: str) -> Vec<Token> fails { Invalid } {
     let tokens: Vec<Token> = []
@@ -15,7 +15,11 @@ fn lex(sql: str) -> Vec<Token> fails { Invalid } {
         }
         let kind = ""
         let text = ""
-        if b == 34 || b == 39 {
+        if b == 63 {
+            kind = "parameter"
+            text = "?"
+            c.pos += 1
+        } else if b == 34 || b == 39 {
             kind = if b == 34 { "identifier" } else { "string" }
             text = quoted_text(sql, mut c)?
         } else if std.text.is_ascii_digit(b) {

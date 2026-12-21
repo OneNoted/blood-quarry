@@ -13,7 +13,7 @@ test "operators use longest match" {
     let tokens = lex("a1<=2 <> 3!=4 >= 5")?
     assert tokens.len() == 10
     assert tokens[1].text == "<=" && tokens[5].text == "!="
-    for sql in ["!", "?", "é", "'abc"] {
+    for sql in ["!", "@", "é", "'abc"] {
         let bad = lex(sql) ?? []
         assert bad.len() == 0
     }

@@ -12,7 +12,11 @@ fn result_set(mut table: Table) -> ResultSet {
 }
 
 pub fn query(db: Database, sql: str) -> ResultSet fails { Invalid } {
-    let p = Parser { tokens: lex(sql)? }
+    query_params(db, sql, [])?
+}
+
+pub fn query_params(db: Database, sql: str, values: Vec<Value>) -> ResultSet fails { Invalid } {
+    let p = Parser { tokens: parameters(sql, values)? }
     let table = select_result(mut p, db)?
     let _ = take(mut p, ";")
     if p.tokens[p.pos].kind != "end" { fail expected(p, "end of query") }
