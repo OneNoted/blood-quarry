@@ -1,0 +1,13 @@
+namespace quarry
+
+test "aggregate ignores missing cells and counts rows" {
+    let sql = "select count(*) as rows,count(n) as known,sum(n*2) as total,min(n) as lo,max(n) as hi from t"
+    assert run_query(sql, "n\n-1\n\n4")? == "rows,known,total,lo,hi\n3,2,6,-1,4"
+    assert run_query(sql, "n")? == "rows,known,total,lo,hi\n0,0,,,"
+}
+
+test "reject illegal aggregate contexts" {
+    for s in ["sum(*)", "min(sum(n))", "count(*),n", "foo(n)", "* from t where count(*)=1 --"] {
+        assert (run_query("select $s from t","n") ?? "") == ""
+    }
+}

@@ -1,0 +1,51 @@
+namespace quarry
+
+fn aggregate_call(mut p: Parser, mut q: Query, op: str, depth: u64) -> u64 fails { Invalid } {
+    if op != "count" && op != "sum" && op != "min" && op != "max" {
+        fail Invalid { why: "unknown function: $op" }
+    }
+    let count = q.aggregates.len()
+    let child = NONE
+    if op != "count" || !take(mut p, "*") {
+        child = expression(mut p, mut q, 1, depth + 1)?
+        if q.aggregates.len() != count { fail Invalid { why: "nested aggregate" } }
+    }
+    require(mut p, ")")?
+    let id = append_expr(mut q, Expr { op: "aggregate", name: op.clone(), left: child })
+    q.aggregates.push(id)
+    id
+}
+
+fn check_grouped(q: Query, id: u64) fails { Invalid } {
+    let e = q.nodes[id]
+    if e.op == "aggregate" { return }
+    if e.op == "column" { fail Invalid { why: "ungrouped column: ${e.name}" } }
+    if e.left != NONE { check_grouped(q, e.left)? }
+    if e.right != NONE { check_grouped(q, e.right)? }
+}
+
+fn initial(q: Query, width: u64) -> Row {
+    let row = Row {}
+    for i in 0..width { row.cells.push(Value {}) }
+    for id in q.aggregates {
+        if q.nodes[id].name == "count" { row.cells.push(integer(0)) }
+        else { row.cells.push(Value {}) }
+    }
+    row
+}
+
+fn accumulate(q: Query, row: Row, mut state: Row) fails { Invalid } {
+    for id in q.aggregates {
+        let e = q.nodes[id]
+        let value = if e.left == NONE { integer(1) } else { evaluate(q, e.left, row)? }
+        if value.kind == "null" { continue }
+        let old = state.cells[e.slot].clone()
+        if e.name == "count" {
+            state.cells[e.slot] = integer(add(old.number, 1)?)
+        } else if e.name == "sum" {
+            state.cells[e.slot] = integer(add(old.number, numeric(value)?)?)
+        } else if old.kind == "null" || (e.name == "min" && compare(value, old) < 0) || (e.name == "max" && compare(value, old) > 0) {
+            state.cells[e.slot] = move value
+        }
+    }
+}

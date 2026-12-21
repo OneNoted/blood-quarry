@@ -7,13 +7,14 @@ struct Expr {
     source: str = ""
     name: str = ""
     literal: Value = Value {}
-    left: u64 = 0
-    right: u64 = 0
+    left: u64 = NONE
+    right: u64 = NONE
 }
 struct Item { expr: u64, alias: str = "" }
 struct Query {
     source: str = ""
     nodes: Vec<Expr> = []
+    aggregates: Vec<u64> = []
     items: Vec<Item> = []
     filter: u64 = NONE
     order: Vec<Order> = []
@@ -75,8 +76,10 @@ fn parse(sql: str) -> Query fails { Invalid } {
     require(mut p, "from")?
     q.source = name(mut p)?
     if take(mut p, "where") {
+        let count = q.aggregates.len()
         let id = expression(mut p, mut q, 1, 0)?
         q.filter = id
+        if q.aggregates.len() != count { fail Invalid { why: "aggregate in WHERE" } }
     }
     if take(mut p, "order") { q.order = order_by(mut p)? }
     if take(mut p, "limit") { q.limit = natural(mut p)? }
