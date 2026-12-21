@@ -54,6 +54,8 @@ fn script(mut db: Database, sql: str) -> str fails { Invalid } {
         if take(mut p, ";") { continue }
         if take(mut p, "create") {
             create_table(mut p, mut db)?
+        } else if take(mut p, "insert") {
+            insert(mut p, mut db)?
         } else {
             let q = select_query(mut p)?
             if out != "" { out.push("\n") }

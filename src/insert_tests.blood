@@ -1,0 +1,15 @@
+namespace quarry
+
+test "multi-row values use expressions and explicit target order" {
+    let sql = "create table t(a integer,b text,c any);insert into t(b,a) values ('a;b',2+3),('x',null);select * from t"
+    assert memory(sql)? == "a,b,c\n5,a;b,\n,x,"
+}
+
+test "failed insert does not leave a partial row set" {
+    let db = Database {}
+    let _ = script(mut db, "create table t(n integer)")?
+    for s in ["values(1),('2')", "values(1,2)", "(n,n) values(1,2)", "values(n)", "values(sum(1))", "values(*)"] {
+        assert (script(mut db, "insert into t $s") ?? "error") == "error"
+        assert db.tables[0].rows.len() == 0
+    }
+}

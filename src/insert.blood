@@ -1,0 +1,60 @@
+namespace quarry
+
+fn validate_row(t: Table, row: Row) fails { Invalid } {
+    if row.cells.len() != t.columns.len() { fail Invalid { why: "wrong number of values for ${t.name}" } }
+    for i in 0..t.columns.len() {
+        let c = t.columns[i]
+        let kind = row.cells[i].kind
+        if c.kind != "any" && kind != "null" && kind != c.kind {
+            fail Invalid { why: "${t.name}.${c.name} needs ${c.kind}, got $kind" }
+        }
+    }
+}
+
+fn targets(mut p: Parser, t: Table) -> Vec<u64> fails { Invalid } {
+    let list: Vec<u64> = []
+    if !take(mut p, "(") {
+        for i in 0..t.columns.len() { list.push(i) }
+        return list
+    }
+    loop {
+        let col = name(mut p)?
+        let slot = resolve(Expr { op: "column", name: col.clone() }, t.columns)?
+        for other in list { if other == slot { fail Invalid { why: "repeated target: $col" } } }
+        list.push(slot)
+        if !take(mut p, ",") { break }
+    }
+    require(mut p, ")")?
+    list
+}
+
+fn constant(mut p: Parser) -> Value fails { Invalid } {
+    let q = Query {}
+    let id = expression(mut p, mut q, 1, 0)?
+    check_depth(q.nodes)?
+    if q.aggregates.len() > 0 { fail Invalid { why: "aggregate in VALUES" } }
+    bind(mut q, [])?
+    evaluate(q, id, Row {})?
+}
+
+fn insert(mut p: Parser, mut db: Database) fails { Invalid } {
+    require(mut p, "into")?
+    let index = lookup(db, name(mut p)?)?
+    let cols = targets(mut p, db.tables[index])?
+    require(mut p, "values")?
+    let rows: Vec<Row> = []
+    loop {
+        require(mut p, "(")?
+        let row = Row {}
+        for col in db.tables[index].columns { row.cells.push(Value {}) }
+        for i in 0..cols.len() {
+            if i != 0 { require(mut p, ",")? }
+            row.cells[cols[i]] = constant(mut p)?
+        }
+        require(mut p, ")")?
+        validate_row(db.tables[index], row)?
+        rows.push(move row)
+        if !take(mut p, ",") { break }
+    }
+    for row in rows { db.tables[index].rows.push(row.clone()) }
+}
