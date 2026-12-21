@@ -1,0 +1,71 @@
+namespace quarry
+
+struct Parser { tokens: Vec<Token>, pos: u64 = 0 }
+struct Expr { op: str, source: str = "", name: str = "" }
+struct Item { expr: u64, alias: str = "" }
+struct Query {
+    source: str = ""
+    nodes: Vec<Expr> = []
+    items: Vec<Item> = []
+    limit: u64 = 18446744073709551615
+}
+
+fn take(mut p: Parser, word: str) -> bool {
+    let t = p.tokens[p.pos]
+    if (t.kind == "word" || t.kind == "symbol") && t.text == word {
+        p.pos += 1
+        return true
+    }
+    false
+}
+
+fn expected(p: Parser, what: str) -> Invalid {
+    Invalid { why: "expected $what at byte ${p.tokens[p.pos].at}" }
+}
+
+fn require(mut p: Parser, word: str) fails { Invalid } {
+    if !take(mut p, word) { fail expected(p, word) }
+}
+
+fn name(mut p: Parser) -> str fails { Invalid } {
+    let token = p.tokens[p.pos]
+    if (token.kind != "word" && token.kind != "identifier") || token.text == "" { fail expected(p, "name") }
+    p.pos += 1
+    token.text.clone()
+}
+
+fn natural(mut p: Parser) -> u64 fails { Invalid } {
+    let token = p.tokens[p.pos]
+    if token.kind != "number" { fail expected(p, "nonnegative integer") }
+    let n = std.text.parse_u64(token.text) ?? fail expected(p, "integer within range")
+    p.pos += 1
+    n
+}
+
+fn reference(mut p: Parser) -> Expr fails { Invalid } {
+    if take(mut p, "*") { return Expr { op: "*" } }
+    let first = name(mut p)?
+    if !take(mut p, ".") { return Expr { op: "column", name: move first } }
+    if take(mut p, "*") { return Expr { op: "*", source: move first } }
+    Expr { op: "column", source: move first, name: name(mut p)? }
+}
+
+fn parse(sql: str) -> Query fails { Invalid } {
+    let p = Parser { tokens: lex(sql)? }
+    let q = Query {}
+    require(mut p, "select")?
+    loop {
+        let expr = reference(mut p)?
+        let alias = ""
+        if expr.op != "*" && take(mut p, "as") { alias = name(mut p)? }
+        q.items.push(Item { expr: q.nodes.len(), alias: move alias })
+        q.nodes.push(move expr)
+        if !take(mut p, ",") { break }
+    }
+    require(mut p, "from")?
+    q.source = name(mut p)?
+    if take(mut p, "limit") { q.limit = natural(mut p)? }
+    let _ = take(mut p, ";")
+    if p.tokens[p.pos].kind != "end" { fail expected(p, "end of query") }
+    q
+}
