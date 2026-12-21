@@ -100,6 +100,10 @@ The [leaderboard](examples/leaderboard.sql) compares regional totals with LAG an
 
 Use `read PATH SQL` for lock-free reports and `integrity PATH` to validate the entire database. Keep the empty `.lock` file beside the database. See [0.5.0 storage and upgrade notes](docs/releases/v0.5.0.md) before writing an older snapshot. Run `mise run recovery` on Linux for real-process interruption and checksum checks.
 
+## Inspect query execution
+
+Use `EXPLAIN ANALYZE SELECT ...` to see actual row visits. Primary keys and secondary indexes declared with `USING BTREE` support ordered ranges. Run `mise run ranges` to check pruning and SQLite agreement. The [0.6.0 release notes](docs/releases/v0.6.0.md) explain the counters and in-memory indexing costs.
+
 ## Scope
 
 CSV mode runs one read-only query at a time. It holds inputs, joins and sorted results in memory. Start with small extracts, especially if both sides of a join contain repeated keys. Errors go to stderr with exit status 1 for I/O and 2 for invalid data or queries.
