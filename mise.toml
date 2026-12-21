@@ -22,3 +22,6 @@ run = "python tools/oracle.py"
 
 [tasks.recovery]
 run = "python tools/recovery.py"
+
+[tasks.ranges]
+run = "python tools/ranges.py"
