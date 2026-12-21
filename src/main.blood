@@ -1,6 +1,6 @@
 namespace quarry
 
-const USAGE: str = "usage: quarry normalize|profile FILE"
+const USAGE: str = "usage: quarry SQL FILE\n       quarry normalize|profile FILE"
 
 pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc } {
@@ -16,7 +16,12 @@ pub fn main() -> u8 {
                 std.sys.Stdio.println(profile(table(args[1], data)?))
                 return 0
             }
-            if args[0] != "normalize" { fail Invalid { why: USAGE } }
+            if args[0] != "normalize" {
+                let q = parse(args[0])?
+                let input = table(q.source, data)?
+                std.sys.Stdio.println(output(execute(mut q, input)?))
+                return 0
+            }
             let rows = csv(data)?
             for row in rows { std.sys.Stdio.println(render(row)) }
             0u8

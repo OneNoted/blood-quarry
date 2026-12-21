@@ -1,0 +1,78 @@
+namespace quarry
+
+fn matches_source(e: Expr, c: Column) -> bool {
+    e.source == "" || lower(e.source) == lower(c.source)
+}
+
+fn resolve(e: Expr, cols: Vec<Column>) -> u64 fails { Invalid } {
+    let found = cols.len()
+    for i in 0..cols.len() {
+        if matches_source(e, cols[i]) && lower(e.name) == lower(cols[i].name) {
+            if found != cols.len() { fail Invalid { why: "ambiguous column: ${e.name}" } }
+            found = i
+        }
+    }
+    if found == cols.len() { fail Invalid { why: "unknown column: ${e.name}" } }
+    found
+}
+
+fn bind(mut q: Query, cols: Vec<Column>) fails { Invalid } {
+    for i in 0..q.nodes.len() {
+        if q.nodes[i].op == "column" {
+            let slot = resolve(q.nodes[i], cols)?
+            q.nodes[i].slot = slot
+        }
+    }
+    let items: Vec<Item> = []
+    for item in q.items {
+        let e = q.nodes[item.expr].clone()
+        if e.op != "*" {
+            let alias = item.alias.clone()
+            if alias == "" { alias = cols[e.slot].name.clone() }
+            items.push(Item { expr: item.expr, alias: move alias })
+            continue
+        }
+        let before = items.len()
+        for i in 0..cols.len() {
+            if matches_source(e, cols[i]) {
+                items.push(Item { expr: q.nodes.len(), alias: cols[i].name.clone() })
+                q.nodes.push(Expr { op: "column", slot: i })
+            }
+        }
+        if before == items.len() { fail Invalid { why: "unknown source: ${e.source}" } }
+    }
+    q.items = move items
+}
+
+fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
+    bind(mut q, input.columns)?
+    let result = Table {}
+    for item in q.items {
+        result.columns.push(Column { source: "", name: item.alias.clone() })
+    }
+    for row in input.rows {
+        if result.rows.len() >= q.limit { break }
+        let out = Row {}
+        for item in q.items {
+            out.cells.push(row.cells[q.nodes[item.expr].slot].clone())
+        }
+        result.rows.push(move out)
+    }
+    result
+}
+
+fn output(t: Table) -> str {
+    let s = ""
+    for i in 0..t.columns.len() {
+        if i > 0 { s.push(",") }
+        s.push(encode(t.columns[i].name, false))
+    }
+    for row in t.rows {
+        s.push("\n")
+        for i in 0..row.cells.len() {
+            if i > 0 { s.push(",") }
+            s.push(export_value(row.cells[i]))
+        }
+    }
+    s
+}

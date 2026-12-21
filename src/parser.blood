@@ -1,7 +1,7 @@
 namespace quarry
 
 struct Parser { tokens: Vec<Token>, pos: u64 = 0 }
-struct Expr { op: str, source: str = "", name: str = "" }
+struct Expr { slot: u64 = 0, op: str, source: str = "", name: str = "" }
 struct Item { expr: u64, alias: str = "" }
 struct Query {
     source: str = ""

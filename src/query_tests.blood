@@ -1,0 +1,20 @@
+namespace quarry
+
+fn run_query(sql: str, data: str) -> str fails { Invalid } {
+    let q = parse(sql)?
+    let t = table(q.source, data)?
+    output(execute(mut q, t)?)
+}
+
+test "project and rename before limit" {
+    let s = "ID,Value\n1,20\n2,10"
+    assert run_query("select t.value as x,id from t limit 1", s)? == "x,ID\n20,1"
+    assert run_query("select * from t", s)? == s
+    assert run_query("select t.* from t limit 0", s)? == "ID,Value"
+}
+
+test "validate references on empty input" {
+    for sql in ["select missing from t", "select x.id from t", "select x.* from t"] {
+        assert (run_query(sql, "id") ?? "") == ""
+    }
+}
