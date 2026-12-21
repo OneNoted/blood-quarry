@@ -104,6 +104,10 @@ Use `read PATH SQL` for lock-free reports and `integrity PATH` to validate the e
 
 Use `EXPLAIN ANALYZE SELECT ...` to see actual row visits. Primary keys and secondary indexes declared with `USING BTREE` support ordered ranges. Run `mise run ranges` to check pruning and SQLite agreement. The [0.6.0 release notes](docs/releases/v0.6.0.md) explain the counters and in-memory indexing costs.
 
+## Enforce relationships and migrate tables
+
+[Dispatch](examples/dispatch.sql) demonstrates foreign keys, defaults, checks and a transactional schema change. Read the [0.7.0 release notes](docs/releases/v0.7.0.md) for reference timing and ALTER TABLE restrictions.
+
 ## Scope
 
 CSV mode runs one read-only query at a time. It holds inputs, joins and sorted results in memory. Start with small extracts, especially if both sides of a join contain repeated keys. Errors go to stderr with exit status 1 for I/O and 2 for invalid data or queries.
