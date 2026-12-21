@@ -1,0 +1,50 @@
+namespace quarry
+
+fn report(mut p: Parser, db: Database) -> str fails { Invalid } {
+    if take(mut p, "show") {
+        if take(mut p, "tables") { return tables(db) }
+        require(mut p, "indexes")?
+        return indexes(db)
+    }
+    if take(mut p, "describe") {
+        let i = lookup(db, name(mut p)?)?
+        return describe(db.tables[i])
+    }
+    let planning = take(mut p, "explain")
+    let q = select_query(mut p)?
+    if planning { return explain(db, mut q)? }
+    output(query_table(db, mut q)?)
+}
+
+fn tables(db: Database) -> str {
+    let out = "table,columns,rows"
+    for t in db.tables {
+        let label = export_value(string_value(t.name))
+        out.push("\n$label,${t.columns.len()},${t.rows.len()}")
+    }
+    out
+}
+
+fn indexes(db: Database) -> str {
+    let out = "table,column,index,kind"
+    for t in db.tables {
+        let label = export_value(string_value(t.name))
+        for c in t.columns {
+            if !c.unique && c.index_name == "" { continue }
+            let col = export_value(string_value(c.name))
+            let index = if c.index_name == "" { "" } else { export_value(string_value(c.index_name)) }
+            let kind = if c.primary { "primary" } else if c.unique { "unique" } else { "hash" }
+            out.push("\n$label,$col,$index,$kind")
+        }
+    }
+    out
+}
+
+fn describe(t: Table) -> str {
+    let out = "column,type,required,unique,primary"
+    for c in t.columns {
+        let col = export_value(string_value(c.name))
+        out.push("\n$col,${c.kind},${c.required},${c.unique},${c.primary}")
+    }
+    out
+}

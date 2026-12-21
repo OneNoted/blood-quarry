@@ -112,11 +112,8 @@ fn script(mut target: Database, sql: str) -> str fails { Invalid } {
         } else if take(mut p, "delete") {
             change_rows(mut p, mut db, true)?
         } else {
-            let planning = take(mut p, "explain")
-            let q = select_query(mut p)?
             if out != "" { out.push("\n") }
-            if planning { out.push(explain(db, mut q)?) }
-            else { out.push(output(query_table(db, mut q)?)) }
+            out.push(report(mut p, db)?)
         }
         if p.tokens[p.pos].kind != "end" { require(mut p, ";")? }
     }

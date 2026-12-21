@@ -1,0 +1,14 @@
+namespace quarry
+
+test "catalog reports include implicit key indexes" {
+    let sql = "$PAIRS create index by_b on t(b);"
+    assert memory("$sql show tables")? == "table,columns,rows\nt,2,3"
+    assert memory("$sql show indexes")? == "table,column,index,kind\nt,a,,primary\nt,b,by_b,hash"
+    assert memory("$sql describe t")? == "column,type,required,unique,primary\na,integer,true,true,true\nb,integer,false,false,false"
+}
+
+test "metadata output quotes names with delimiters" {
+    let sql = "create table \"a,b\"(\"1\" text unique);"
+    assert memory("$sql show indexes")? == "table,column,index,kind\n\"a,b\",\"1\",,unique"
+    assert (memory("describe missing") ?? "") == ""
+}
