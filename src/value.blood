@@ -42,3 +42,8 @@ fn export_value(v: Value) -> str {
     if v.kind == "integer" { return "${v.number}" }
     encode(v.text, infer(v.text).kind != "text")
 }
+
+fn key_part(cell: Value) -> str {
+    let v = export_value(cell)
+    "${v.len()}:$v"
+}

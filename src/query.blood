@@ -65,6 +65,17 @@ fn project(q: Query, row: Row) -> Row fails { Invalid } {
     out
 }
 
+fn emit(mut result: Table, mut seen: Map<str, bool>, q: Query, row: Row) fails { Invalid } {
+    let out = project(q, row)?
+    if q.distinct {
+        let key = ""
+        for cell in out.cells { key.push(key_part(cell)) }
+        if seen.contains(key) { return }
+        seen.insert(move key, true)
+    }
+    result.rows.push(move out)
+}
+
 fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
     bind(mut q, input.columns)?
     let result = Table {}
@@ -73,6 +84,7 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
     }
     sort_slots(mut q.order, result.columns)?
     let buckets = Buckets {}
+    let seen: Map<str, bool> = Map.new()
     if grouped(q) && q.groups.len() == 0 { buckets.states.push(initial(q, input.columns.len())) }
     for row in input.rows {
         if q.order.len() == 0 && result.rows.len() >= q.limit { break }
@@ -81,12 +93,12 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
             let slot = group_index(mut buckets, q, row)
             accumulate(q, row, mut buckets.states[slot])?
         }
-        else { result.rows.push(project(q, row)?) }
+        else { emit(mut result, mut seen, q, row)? }
     }
     for state in buckets.states {
         if q.order.len() == 0 && result.rows.len() >= q.limit { break }
         if q.having != NONE && !predicate(evaluate(q, q.having, state)?)? { continue }
-        result.rows.push(project(q, state)?)
+        emit(mut result, mut seen, q, state)?
     }
     if q.order.len() > 0 {
         result.rows = sorted_rows(result.rows, q.order)

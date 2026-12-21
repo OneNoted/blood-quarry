@@ -66,8 +66,7 @@ fn group_index(mut buckets: Buckets, q: Query, row: Row) -> u64 {
     if q.groups.len() == 0 { return 0 }
     let key = ""
     for col in q.groups {
-        let v = export_value(row.cells[col.slot])
-        key.push("${v.len()}:$v")
+        key.push(key_part(row.cells[col.slot]))
     }
     let slot = buckets.index.get(key) ?? NONE
     if slot != NONE { return slot }

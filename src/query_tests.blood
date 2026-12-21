@@ -25,3 +25,10 @@ test "filter and compare mixed types" {
     assert run_query("select n is null as missing,n=3 as eq from t", s)? == "missing,eq\n0,1\n1,\n0,0\n0,0"
     assert run_query("select 'ok' as msg from t where (n = '3')", s)? == "msg\nok"
 }
+
+test "distinct works on projected values before limits" {
+    let s = "n\n1\n1\n\"1\"\n\n\n2"
+    assert run_query("select distinct n from t limit 2",s)? == "n\n1\n\"1\""
+    assert run_query("select distinct n from t order by n",s)? == "n\n\n1\n2\n\"1\""
+    assert run_query("select distinct n is null as missing from t group by n",s)? == "missing\n0\n1"
+}

@@ -12,6 +12,7 @@ struct Expr {
 }
 struct Item { expr: u64, alias: str = "" }
 struct Query {
+    distinct: bool = false
     source: str = ""
     nodes: Vec<Expr> = []
     aggregates: Vec<u64> = []
@@ -67,6 +68,7 @@ fn parse(sql: str) -> Query fails { Invalid } {
     let p = Parser { tokens: lex(sql)? }
     let q = Query {}
     require(mut p, "select")?
+    q.distinct = take(mut p, "distinct")
     loop {
         let id = expression(mut p, mut q, 1, 0)?
         if q.nodes[id].op == "star" { q.nodes[id].op = "expand" }
