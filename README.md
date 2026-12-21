@@ -108,6 +108,10 @@ Use `EXPLAIN ANALYZE SELECT ...` to see actual row visits. Primary keys and seco
 
 [Dispatch](examples/dispatch.sql) demonstrates foreign keys, defaults, checks and a transactional schema change. Read the [0.7.0 release notes](docs/releases/v0.7.0.md) for reference timing and ALTER TABLE restrictions.
 
+## Embed or pipe data
+
+Use the [Blood API](docs/embedding.md) to bind typed parameters and run prepared queries. The [0.8.0 notes](docs/releases/v0.8.0.md) cover standard input and JSON output. Run `mise run pipeline` for the process checks.
+
 ## Scope
 
 CSV mode runs one read-only query at a time. It holds inputs, joins and sorted results in memory. Start with small extracts, especially if both sides of a join contain repeated keys. Errors go to stderr with exit status 1 for I/O and 2 for invalid data or queries.
