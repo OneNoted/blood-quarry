@@ -11,3 +11,10 @@ test "null functions validate arguments" {
         assert (run_query("select $s from t","n") ?? "") == ""
     }
 }
+
+test "scalar functions count code points and fold ASCII case" {
+    let sql = "select upper(trim(s)),lower(s),length(s),abs(n) from t"
+    let s = "s,n\n åBc🚗 ,-5\n,"
+    assert run_query(sql,s)? == "expr1,expr2,expr3,expr4\nåBC🚗, åbc🚗 ,6,5\n,,,"
+    assert (run_query("select trim(n) from t",s) ?? "") == ""
+}

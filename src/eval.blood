@@ -19,6 +19,7 @@ fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
     if e.op == "column" || e.op == "aggregate" { return row.cells[e.slot].clone() }
     if e.op == "literal" { return e.literal.clone() }
     let a = evaluate(q, e.left, row)?
+    if e.op == "unary" { return unary(e.name, a)? }
     if e.op == "coalesce" {
         if a.kind != "null" { return a }
         return evaluate(q, e.right, row)?
