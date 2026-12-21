@@ -11,7 +11,15 @@ fn aggregate_call(mut p: Parser, mut q: Query, op: str, depth: u64) -> u64 fails
         if q.aggregates.len() != count { fail Invalid { why: "nested aggregate" } }
     }
     require(mut p, ")")?
-    let id = append_expr(mut q, Expr { op: "aggregate", name: op.clone(), left: child })
+    let filter = NONE
+    if take(mut p, "filter") {
+        require(mut p, "(")?
+        require(mut p, "where")?
+        filter = expression(mut p, mut q, 1, depth + 1)?
+        if q.aggregates.len() != count { fail Invalid { why: "aggregate in FILTER" } }
+        require(mut p, ")")?
+    }
+    let id = append_expr(mut q, Expr { op: "aggregate", name: op.clone(), left: child, right: filter })
     q.aggregates.push(id)
     id
 }
@@ -41,6 +49,7 @@ fn initial(q: Query, width: u64) -> Row {
 fn accumulate(q: Query, row: Row, mut state: Row) fails { Invalid } {
     for id in q.aggregates {
         let e = q.nodes[id]
+        if e.right != NONE && !predicate(evaluate(q, e.right, row)?)? { continue }
         let value = if e.left == NONE { integer(1) } else { evaluate(q, e.left, row)? }
         if value.kind == "null" { continue }
         let old = state.cells[e.slot].clone()

@@ -36,3 +36,10 @@ test "having rejects non grouped columns" {
         assert (run_query(s,"k,n") ?? "") == ""
     }
 }
+
+test "per-aggregate filters keep empty groups and skip invalid values" {
+    let sql = "select k,sum(n) filter(where ok) as total,count(*) filter(where not ok) as bad from t group by k"
+    let s = "k,n,ok\na,1,1\na,x,0\nb,x,0\nb,x,"
+    assert run_query(sql,s)? == "k,total,bad\na,1,1\nb,,1"
+    assert (run_query("select count(*) filter(where min(n)) from t",s) ?? "") == ""
+}
