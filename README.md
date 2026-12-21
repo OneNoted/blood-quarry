@@ -25,3 +25,50 @@ mise run run -- 'select region, units as total from orders limit 2' examples/ord
 The FROM name labels the file. Quote unusual names with double quotes. Column matching ignores ASCII case. A table needs a header with distinct nonempty names and a consistent field count.
 
 An empty unquoted field is NULL. Canonical decimal integers in the range ±9223372036854775807 are numbers. Leading zeros, decimals and quoted fields stay text. To store an empty string, use `""`. Use the profile command to see how values were interpreted.
+
+## Find regions without a manager
+
+Files are positional. Supply one CSV for each source in FROM and JOIN order. The first file below is called `o`, the second `r`. A left join keeps every order and fills missing region data with NULL.
+
+```sh
+mise run run -- 'select o.id, o.region
+  from o left join r on o.region = r.region
+  where r.manager is null' examples/orders.csv examples/regions.csv
+```
+
+```csv
+id,region
+4,"South, coastal"
+```
+
+## Rank managers by units sold
+
+```sh
+mise run run -- 'select r.manager, count(*) as orders, sum(o.units) as units
+  from o join r on o.region = r.region
+  group by r.manager
+  having sum(o.units) > 0
+  order by units desc, manager
+  limit 10' examples/orders.csv examples/regions.csv
+```
+
+```csv
+manager,orders,units
+Mia,2,10
+Sam,1,8
+```
+
+## Query rules
+
+- SELECT accepts DISTINCT, stars, qualified stars, expressions and explicit AS aliases. Unnamed computed results use expr1, expr2 and so on. Use distinct aliases if feeding output back into Quarry.
+- JOIN, INNER JOIN and LEFT JOIN accept one equality between columns from opposite sides. Use qualified names for ambiguous columns. Nulls never match. A repeated key produces a row for every matching pair.
+- WHERE and HAVING use three-valued AND, OR, NOT and comparisons. A nonzero integer is true. NULL and zero fail a filter. Test missing values with IS NULL or IS NOT NULL.
+- Arithmetic uses checked integers. Division truncates toward zero. Division and remainder by zero return NULL. Text in arithmetic is an error. Strings use single quotes with doubled apostrophes.
+- GROUP BY accepts one or more columns. COUNT(*) counts rows. COUNT(expression), SUM, MIN and MAX skip nulls. SUM needs integers. Every selected column outside an aggregate must be grouped.
+- ORDER BY takes output names or positions starting at one. Ascending order puts nulls first, then integers, then text. Descending order reverses this. Ties keep input order.
+
+## Scope
+
+Quarry runs one read-only query at a time. It holds inputs, joins and sorted results in memory. Start with small extracts, especially if both sides of a join contain repeated keys. Errors go to stderr with exit status 1 for I/O and 2 for invalid data or queries.
+
+`mise run oracle` compares the CLI with Python's SQLite on the shared SQL subset. The generated inputs include missing cells, multiline fields, Unicode, duplicate keys and mixed signs.

@@ -37,6 +37,11 @@ def main():
         fixture(db, path, "items", ["id", "name", "n"], rows)
         queries = [
             "select * from items",
+            "select distinct n,name from items order by n,name",
+            "select count(*) as rows,count(n) as known,sum(n) as total from items",
+            "select min(n) as lo,max(n) as hi from items where 0",
+            "select name,sum(n) as units from items group by name having count(*)>1 order by name",
+            "select n,name,count(*) as c from items group by n,name order by c desc,n,name",
             "select id,name from items where n >= 0 or n is null order by name desc,id",
             "select id,n*3-1 as x from items order by x desc,1 limit 8",
             "select id, n/3 as d, n%3 as r from items where not n = 0",
@@ -44,7 +49,17 @@ def main():
         ]
         for sql in queries:
             check(db, sql, path)
-        print(f"Matched SQLite for {len(queries)} queries")
+        labels = Path(dirname) / "labels.csv"
+        fixture(db, labels, "labels", ["n", "label"], [(3, "a"), (3, "b"), (None, "c"), (22, "d")])
+        joins = [
+            "select id,label from items join labels on items.n=labels.n order by id,label",
+            "select id,label from items left join labels on items.n=labels.n order by id,label",
+            "select id from items left join labels on labels.n=items.n where label is null order by id",
+            "select label,count(*) as c from items left join labels on items.n=labels.n group by label order by label",
+        ]
+        for sql in joins:
+            check(db, sql, path, labels)
+        print(f"Matched SQLite for {len(queries) + len(joins)} queries")
 
 
 if __name__ == "__main__":
