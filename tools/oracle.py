@@ -7,11 +7,12 @@ import tempfile
 from pathlib import Path
 
 
-def check(db, sql, *files):
+def check(db, sql, *files, database=None):
     cursor = db.execute(sql)
     expected = [[col[0] for col in cursor.description]]
     expected.extend(["" if v is None else str(v) for v in row] for row in cursor)
-    data = subprocess.check_output(["transfusion", "run", "--", sql, *files], timeout=30)
+    args = ["db", database, sql] if database else [sql, *files]
+    data = subprocess.check_output(["transfusion", "run", "--", *args], timeout=30)
     actual = list(csv.reader(io.StringIO(data.decode(), newline="")))
     if actual != expected:
         raise AssertionError((sql, expected, actual))
@@ -27,12 +28,38 @@ def fixture(db, path, name, columns, rows):
         writer.writerows(rows)
 
 
+def warehouse(directory):
+    db = sqlite3.connect(":memory:")
+    script = Path("examples/warehouse.sql")
+    db.executescript(script.read_text())
+    path = directory / "warehouse.qdb"
+    cli = ["transfusion", "run", "--"]
+    subprocess.check_output([*cli, "file", path, script], timeout=30)
+    query = "select sku,region,units from stock order by sku"
+    check(db, query, database=path)
+    before = path.read_bytes()
+    for sql in [
+        "delete from stock; insert into stock values (null, 'North', 1)",
+        "begin; update stock set units=0",
+        "update stock set sku='R1'",
+    ]:
+        result = subprocess.run([*cli, "db", path, sql], capture_output=True, timeout=30)
+        if result.returncode != 2 or not result.stderr or path.read_bytes() != before:
+            raise AssertionError((sql, result))
+    sql = "begin; delete from stock; rollback; update stock set units=units+1"
+    db.executescript(sql)
+    subprocess.check_output([*cli, "db", path, sql], timeout=30)
+    check(db, query, database=path)
+    print("Verified snapshot reopen, rollback, mutation and failure isolation")
+
+
 def main():
     rng = random.Random(231)
     names = [None, "Å", 'a"b', "c,d", "y\nx", "lower", "two words"]
     rows = [(i, rng.choice(names), rng.choice([None, -8, 0, 3, 22])) for i in range(45)]
     db = sqlite3.connect(":memory:")
     with tempfile.TemporaryDirectory() as dirname:
+        warehouse(Path(dirname))
         path = Path(dirname) / "items.csv"
         fixture(db, path, "items", ["id", "name", "n"], rows)
         queries = [
