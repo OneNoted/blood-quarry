@@ -1,0 +1,55 @@
+namespace quarry
+
+struct Join { source: str, a: Expr, b: Expr }
+
+fn joins(mut p: Parser) -> Vec<Join> fails { Invalid } {
+    let list: Vec<Join> = []
+    loop {
+        if take(mut p, "inner") { require(mut p, "join")? }
+        else if !take(mut p, "join") { break }
+        let source = name(mut p)?
+        require(mut p, "on")?
+        let a = reference(mut p)?
+        require(mut p, "=")?
+        let b = reference(mut p)?
+        if a.op != "column" || b.op != "column" { fail Invalid { why: "expected columns in ON" } }
+        list.push(Join { source: move source, a: move a, b: move b })
+    }
+    list
+}
+
+fn hash_join(left: Table, right: Table, spec: Join) -> Table fails { Invalid } {
+    let result = Table { columns: left.columns.clone() }
+    for col in left.columns {
+        if lower(col.source) == lower(spec.source) { fail Invalid { why: "duplicate source: ${spec.source}" } }
+    }
+    for col in right.columns { result.columns.push(col.clone()) }
+    let width = left.columns.len()
+    let x = resolve(spec.a, result.columns)?
+    let y = resolve(spec.b, result.columns)?
+    if (x < width) == (y < width) { fail Invalid { why: "ON must compare opposite sides of JOIN" } }
+    let a = if x < width { x } else { y }
+    let b = if x < width { y - width } else { x - width }
+    let heads: Map<str, u64> = Map.new()
+    let links: Vec<u64> = []
+    for i in 0..right.rows.len() { links.push(NONE) }
+    let i = right.rows.len()
+    while i > 0 {
+        i -= 1
+        let cell = right.rows[i].cells[b]
+        if cell.kind == "null" { continue }
+        let key = key_part(cell)
+        links[i] = heads.get(key) ?? NONE
+        heads.insert(move key, i)
+    }
+    for row in left.rows {
+        let j = heads.get(key_part(row.cells[a])) ?? NONE
+        while j != NONE {
+            let out = row.clone()
+            for cell in right.rows[j].cells { out.cells.push(cell.clone()) }
+            result.rows.push(move out)
+            j = links[j]
+        }
+    }
+    result
+}

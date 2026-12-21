@@ -1,6 +1,6 @@
 namespace quarry
 
-const USAGE: str = "usage: quarry SQL FILE\n       quarry normalize|profile FILE"
+const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE"
 
 pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc } {
@@ -10,7 +10,7 @@ pub fn main() -> u8 {
             return 0
         }
         try {
-            if args.len() != 2 { fail Invalid { why: USAGE } }
+            if args.len() < 2 || ((args[0] == "normalize" || args[0] == "profile") && args.len() != 2) { fail Invalid { why: USAGE } }
             let data = std.sys.Fs.read_text(args[1])?
             if args[0] == "profile" {
                 std.sys.Stdio.println(profile(table(args[1], data)?))
@@ -18,7 +18,12 @@ pub fn main() -> u8 {
             }
             if args[0] != "normalize" {
                 let q = parse(args[0])?
+                if args.len() != q.joins.len() + 2 { fail Invalid { why: "supply one file per source in query order" } }
                 let input = table(q.source, data)?
+                for i in 0..q.joins.len() {
+                    let right = table(q.joins[i].source, std.sys.Fs.read_text(args[i + 2])?)?
+                    input = hash_join(input, right, q.joins[i])?
+                }
                 std.sys.Stdio.println(output(execute(mut q, input)?))
                 return 0
             }

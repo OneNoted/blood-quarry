@@ -12,6 +12,7 @@ struct Expr {
 }
 struct Item { expr: u64, alias: str = "" }
 struct Query {
+    joins: Vec<Join> = []
     distinct: bool = false
     source: str = ""
     nodes: Vec<Expr> = []
@@ -79,6 +80,7 @@ fn parse(sql: str) -> Query fails { Invalid } {
     }
     require(mut p, "from")?
     q.source = name(mut p)?
+    q.joins = joins(mut p)?
     if take(mut p, "where") {
         let count = q.aggregates.len()
         let id = expression(mut p, mut q, 1, 0)?

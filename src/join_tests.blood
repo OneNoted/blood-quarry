@@ -1,0 +1,21 @@
+namespace quarry
+
+fn paired(sql: str, left: str, right: str) -> str fails { Invalid } {
+    let q = parse(sql)?
+    let a = table(q.source, left)?
+    let b = table(q.joins[0].source, right)?
+    let t = hash_join(a, b, q.joins[0])?
+    output(execute(mut q, t)?)
+}
+
+test "equality join ignores null, separates types and preserves duplicate order" {
+    let sql = "select a.*,b.name from a inner join b on b.id=a.id"
+    let s = paired(sql, "id\n1\n\n\"1\"\n1", "id,name\n1,x\n1,y\n,z")?
+    assert s == "id,name\n1,x\n1,y\n1,x\n1,y"
+}
+
+test "join errors with empty input" {
+    for s in ["select id from a join b on a.id=b.id","select * from a join b on a.id=a.id","select * from a join a on a.id=a.id"] {
+        assert (paired(s,"id","id") ?? "") == ""
+    }
+}

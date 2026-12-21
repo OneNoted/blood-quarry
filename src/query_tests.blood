@@ -2,6 +2,7 @@ namespace quarry
 
 fn run_query(sql: str, data: str) -> str fails { Invalid } {
     let q = parse(sql)?
+    if q.joins.len() != 0 { fail Invalid { why: "missing inputs" } }
     let t = table(q.source, data)?
     output(execute(mut q, t)?)
 }
