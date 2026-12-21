@@ -42,8 +42,14 @@ fn insert(mut p: Parser, mut db: Database) fails { Invalid } {
     require(mut p, "into")?
     let index = lookup(db, name(mut p)?)?
     let cols = targets(mut p, db.tables[index])?
-    require(mut p, "values")?
     let candidate = db.tables[index].clone()
+    if !take(mut p, "values") {
+        let q = select_query(mut p)?
+        let result = query_table(db, mut q)?
+        append_table(mut candidate, cols, result)?
+        db.tables[index] = move candidate
+        return
+    }
     loop {
         require(mut p, "(")?
         let row = Row {}
@@ -58,4 +64,19 @@ fn insert(mut p: Parser, mut db: Database) fails { Invalid } {
     }
     rebuild(mut candidate)?
     db.tables[index] = move candidate
+}
+
+fn append_table(mut candidate: Table, positions: Vec<u64>, incoming: Table) fails { Invalid } {
+    if incoming.columns.len() != positions.len() {
+        fail Invalid { why: "target and source column counts differ" }
+    }
+    for raw in incoming.rows {
+        let row = Row {}
+        for col in candidate.columns { row.cells.push(Value {}) }
+        for i in 0..positions.len() {
+            row.cells[positions[i]] = raw.cells[i].clone()
+        }
+        candidate.rows.push(move row)
+    }
+    rebuild(mut candidate)?
 }

@@ -13,15 +13,7 @@ fn import_csv(mut db: Database, source: str, data: str) -> u64 fails { Invalid }
     for c in incoming.columns {
         positions.push(resolve(Expr { op: "column", name: c.name.clone() }, candidate.columns)?)
     }
-    for raw in incoming.rows {
-        let row = Row {}
-        for col in candidate.columns { row.cells.push(Value {}) }
-        for i in 0..positions.len() {
-            row.cells[positions[i]] = raw.cells[i].clone()
-        }
-        candidate.rows.push(move row)
-    }
-    rebuild(mut candidate)?
+    append_table(mut candidate, positions, incoming)?
     db.tables[slot] = move candidate
     incoming.rows.len()
 }

@@ -25,3 +25,14 @@ test "constraints check existing rows and the entire new batch" {
     let sql = "create table t(a integer primary key,b text primary key)"
     assert (memory(sql) ?? "error") == "error"
 }
+
+test "self insert reads a stable source" {
+    let sql = "$PAIRS insert into t(b,a) select a,a+3 from t where b is not null;"
+    assert memory("$sql select * from t where a>3")? == "a,b\n4,1\n5,2"
+}
+
+test "insert select checks shape on empty sources and enforces constraints" {
+    for s in ["select a from t limit 0", "select * from t", "select a+3,'x' from t"] {
+        assert (memory("$PAIRS insert into t $s") ?? "error") == "error"
+    }
+}
