@@ -87,6 +87,15 @@ mise run run -- db sales.qdb "explain select id from orders where region='West'"
 
 Use a fresh path. Imports append to existing tables. The [0.3.0 release notes](docs/releases/v0.3.0.md) cover index selection, snapshot compatibility and saved report tables.
 
+## Rank regional totals
+
+```sh
+mise run run -- import board.qdb orders examples/orders.csv
+mise run run -- file board.qdb examples/leaderboard.sql
+```
+
+The [leaderboard](examples/leaderboard.sql) compares regional totals with LAG and DENSE_RANK. See the [0.4.0 release notes](docs/releases/v0.4.0.md) for partitions, WITH queries and set operators.
+
 ## Scope
 
 CSV mode runs one read-only query at a time. It holds inputs, joins and sorted results in memory. Start with small extracts, especially if both sides of a join contain repeated keys. Errors go to stderr with exit status 1 for I/O and 2 for invalid data or queries.
