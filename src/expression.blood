@@ -1,0 +1,52 @@
+namespace quarry
+
+const NONE: u64 = 18446744073709551615
+
+fn precedence(op: str) -> u64 {
+    if op == "=" || op == "<>" || op == "!=" || op == "is" { return 4 }
+    if op == "<" || op == ">" || op == "<=" || op == ">=" { return 5 }
+    0
+}
+
+fn append_expr(mut q: Query, node: Expr) -> u64 {
+    q.nodes.push(node.clone())
+    q.nodes.len() - 1
+}
+
+fn expression(mut p: Parser, mut q: Query, minimum: u64, depth: u64) -> u64 fails { Invalid } {
+    if depth > 48 { fail Invalid { why: "expression too deeply nested" } }
+    let token = p.tokens[p.pos].clone()
+    let id: u64 = 0
+    if take(mut p, "(") {
+        id = expression(mut p, mut q, 1, depth + 1)?
+        require(mut p, ")")?
+    } else if take(mut p, "null") {
+        id = append_expr(mut q, Expr { op: "literal" })
+    } else if token.kind == "number" {
+        let n = natural(mut p)?
+        if n > 9223372036854775807 { fail Invalid { why: "integer literal out of range" } }
+        id = append_expr(mut q, Expr { op: "literal", literal: integer(n.to_i64()) })
+    } else if token.kind == "string" {
+        p.pos += 1
+        id = append_expr(mut q, Expr { op: "literal", literal: string_value(token.text) })
+    } else {
+        id = append_expr(mut q, reference(mut p)?)
+    }
+    loop {
+        let next = p.tokens[p.pos]
+        if next.kind != "symbol" && next.kind != "word" { break }
+        let op = next.text.clone()
+        let rank = precedence(op)
+        if rank < minimum { break }
+        p.pos += 1
+        if op == "is" {
+            let negate = take(mut p, "not")
+            require(mut p, "null")?
+            id = append_expr(mut q, Expr { op: if negate { "notnull" } else { "isnull" }, left: id })
+        } else {
+            let right = expression(mut p, mut q, rank + 1, depth + 1)?
+            id = append_expr(mut q, Expr { op: op, left: id, right: right })
+        }
+    }
+    id
+}

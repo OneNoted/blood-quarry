@@ -1,0 +1,33 @@
+namespace quarry
+
+fn compare(a: Value, b: Value) -> i64 {
+    if a.kind != b.kind {
+        if a.kind == "null" || b.kind == "text" { return -1 }
+        return 1
+    }
+    if a.number < b.number || a.text < b.text { return -1 }
+    if a.number > b.number || a.text > b.text { return 1 }
+    0
+}
+
+fn truth(x: bool) -> Value {
+    integer(if x { 1 } else { 0 })
+}
+
+fn evaluate(q: Query, id: u64, row: Row) -> Value fails { Invalid } {
+    let e = q.nodes[id]
+    if e.op == "column" { return row.cells[e.slot].clone() }
+    if e.op == "literal" { return e.literal.clone() }
+    let a = evaluate(q, e.left, row)?
+    if e.op == "isnull" { return truth(a.kind == "null") }
+    if e.op == "notnull" { return truth(a.kind != "null") }
+    let b = evaluate(q, e.right, row)?
+    if a.kind == "null" || b.kind == "null" { return Value {} }
+    let cmp = compare(a, b)
+    if e.op == "=" { return truth(cmp == 0) }
+    if e.op == "!=" || e.op == "<>" { return truth(cmp != 0) }
+    if e.op == "<" { return truth(cmp < 0) }
+    if e.op == ">" { return truth(cmp > 0) }
+    if e.op == "<=" { return truth(cmp <= 0) }
+    truth(cmp >= 0)
+}

@@ -1,13 +1,22 @@
 namespace quarry
 
 struct Parser { tokens: Vec<Token>, pos: u64 = 0 }
-struct Expr { slot: u64 = 0, op: str, source: str = "", name: str = "" }
+struct Expr {
+    op: str
+    slot: u64 = 0
+    source: str = ""
+    name: str = ""
+    literal: Value = Value {}
+    left: u64 = 0
+    right: u64 = 0
+}
 struct Item { expr: u64, alias: str = "" }
 struct Query {
     source: str = ""
     nodes: Vec<Expr> = []
     items: Vec<Item> = []
-    limit: u64 = 18446744073709551615
+    filter: u64 = NONE
+    limit: u64 = NONE
 }
 
 fn take(mut p: Parser, word: str) -> bool {
@@ -55,15 +64,19 @@ fn parse(sql: str) -> Query fails { Invalid } {
     let q = Query {}
     require(mut p, "select")?
     loop {
-        let expr = reference(mut p)?
+        let id = expression(mut p, mut q, 1, 0)?
+        if q.nodes[id].op == "*" { q.nodes[id].op = "expand" }
         let alias = ""
-        if expr.op != "*" && take(mut p, "as") { alias = name(mut p)? }
-        q.items.push(Item { expr: q.nodes.len(), alias: move alias })
-        q.nodes.push(move expr)
+        if q.nodes[id].op != "expand" && take(mut p, "as") { alias = name(mut p)? }
+        q.items.push(Item { expr: id, alias: move alias })
         if !take(mut p, ",") { break }
     }
     require(mut p, "from")?
     q.source = name(mut p)?
+    if take(mut p, "where") {
+        let id = expression(mut p, mut q, 1, 0)?
+        q.filter = id
+    }
     if take(mut p, "limit") { q.limit = natural(mut p)? }
     let _ = take(mut p, ";")
     if p.tokens[p.pos].kind != "end" { fail expected(p, "end of query") }
