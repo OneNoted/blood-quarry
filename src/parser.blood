@@ -14,6 +14,7 @@ struct Expr {
 }
 struct Item { expr: u64, alias: str = "" }
 struct Query {
+    relation: str = ""
     joins: Vec<Join> = []
     distinct: bool = false
     source: str = ""
@@ -89,7 +90,8 @@ fn select_query(mut p: Parser) -> Query fails { Invalid } {
         if !take(mut p, ",") { break }
     }
     require(mut p, "from")?
-    q.source = name(mut p)?
+    q.relation = name(mut p)?
+    q.source = alias(mut p, q.relation)?
     q.joins = joins(mut p)?
     if take(mut p, "where") {
         let count = q.aggregates.len()
@@ -118,4 +120,9 @@ fn select_query(mut p: Parser) -> Query fails { Invalid } {
     }
     check_depth(q.nodes)?
     q
+}
+
+fn alias(mut p: Parser, relation: str) -> str fails { Invalid } {
+    if take(mut p, "as") { return name(mut p)? }
+    relation.clone()
 }

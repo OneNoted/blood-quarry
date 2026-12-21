@@ -1,6 +1,6 @@
 namespace quarry
 
-struct Join { preserve: bool, source: str, a: Expr, b: Expr }
+struct Join { relation: str, preserve: bool, source: str, a: Expr, b: Expr }
 
 fn joins(mut p: Parser) -> Vec<Join> fails { Invalid } {
     let list: Vec<Join> = []
@@ -11,13 +11,14 @@ fn joins(mut p: Parser) -> Vec<Join> fails { Invalid } {
             require(mut p, "join")?
         } else if take(mut p, "inner") { require(mut p, "join")? }
         else if !take(mut p, "join") { break }
-        let source = name(mut p)?
+        let relation = name(mut p)?
+        let source = alias(mut p, relation)?
         require(mut p, "on")?
         let a = reference(mut p)?
         require(mut p, "=")?
         let b = reference(mut p)?
         if a.op != "column" || b.op != "column" { fail Invalid { why: "expected columns in ON" } }
-        list.push(Join { preserve: preserve, source: move source, a: move a, b: move b })
+        list.push(Join { relation: move relation, preserve: preserve, source: move source, a: move a, b: move b })
     }
     list
 }
@@ -29,7 +30,11 @@ fn plan_join(left: Vec<Column>, right: Table, spec: Join) -> JoinPlan fails { In
     for col in left {
         if lower(col.source) == lower(spec.source) { fail Invalid { why: "duplicate source: ${spec.source}" } }
     }
-    for col in right.columns { result.columns.push(col.clone()) }
+    for col in right.columns {
+        let field = col.clone()
+        field.source = spec.source.clone()
+        result.columns.push(move field)
+    }
     let width = left.len()
     let x = resolve(spec.a, result.columns)?
     let y = resolve(spec.b, result.columns)?

@@ -29,3 +29,11 @@ test "anti join via is null handles empty right input" {
     let sql = "select a.* from a left join b on a.id=b.id where b.id is null"
     assert paired(sql,"id\n1\n2","id")? == "id\n1\n2"
 }
+
+test "stored self join uses explicit aliases and preserves key probes" {
+    let sql = "select child.a,parent.b from t as child left join t as parent on child.b=parent.a"
+    assert memory("$PAIRS $sql")? == "a,b\n1,1\n2,2\n3,"
+    assert memory("$PAIRS explain $sql")?.contains("left join,parent primary a")
+    assert memory("$PAIRS select s.* from t as s where s.a=1")? == "a,b\n1,2"
+    assert (memory("$PAIRS select t.a from t as s") ?? "") == ""
+}

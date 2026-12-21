@@ -53,3 +53,7 @@ fn profile(t: Table) -> str {
     }
     result
 }
+
+fn qualify(mut columns: Vec<Column>, source: str) {
+    for i in 0..columns.len() { columns[i].source = source.clone() }
+}

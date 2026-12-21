@@ -40,11 +40,12 @@ fn access_label(t: Table, index: u64) -> str {
 }
 
 fn explain(db: Database, mut q: Query) -> str fails { Invalid } {
-    let source = lookup(db, q.source)?
+    let source = lookup(db, q.relation)?
     let columns = db.tables[source].columns.clone()
+    qualify(mut columns, q.source)
     let steps = ""
     for spec in q.joins {
-        let right = db.tables[lookup(db, spec.source)?]
+        let right = db.tables[lookup(db, spec.relation)?]
         let plan = plan_join(columns, right, spec)?
         let label = "build ${right.columns[plan.build].name}"
         if plan.index != NONE { label = access_label(right, plan.index) }

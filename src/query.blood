@@ -90,7 +90,9 @@ fn prepare(mut q: Query, columns: Vec<Column>) -> Table fails { Invalid } {
 }
 
 fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
-    let result = prepare(mut q, input.columns)?
+    let columns = input.columns.clone()
+    if q.joins.len() == 0 { qualify(mut columns, q.source) }
+    let result = prepare(mut q, columns)?
     let buckets = Buckets {}
     let page = Page {}
     if q.order.len() == 0 { page.skip = q.offset }
