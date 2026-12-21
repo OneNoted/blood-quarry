@@ -1,6 +1,6 @@
 namespace quarry
 
-fn import_csv(mut db: Database, source: str, data: str) -> u64 fails { Invalid } {
+pub fn import_csv(mut db: Database, source: str, data: str) -> u64 fails { Invalid } {
     if source == "" { fail Invalid { why: "empty table name" } }
     let incoming = table(source, data)?
     let slot = lookup(db, source) ?? NONE

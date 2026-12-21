@@ -1,6 +1,6 @@
 namespace quarry
 
-struct Database { tables: Vec<Table> = [] }
+pub struct Database { tables: Vec<Table> = [] }
 
 fn lookup(db: Database, source: str) -> u64 fails { Invalid } {
     for i in 0..db.tables.len() {
@@ -48,7 +48,7 @@ fn query_table(db: Database, mut q: Query) -> Table fails { Invalid } {
     execute(mut q, input)?
 }
 
-fn script(mut target: Database, sql: str) -> str fails { Invalid } {
+pub fn script(mut target: Database, sql: str) -> str fails { Invalid } {
     let p = Parser { tokens: lex(sql)? }
     let db = target.clone()
     let points: Vec<Savepoint> = []

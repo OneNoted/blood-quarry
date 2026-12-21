@@ -1,0 +1,22 @@
+namespace consumer
+
+test "embedded API round trips typed data across namespaces" {
+    let db = quarry.Database {}
+    let _ = quarry.script(mut db,"create table t(id integer primary key,s text)")?
+    assert quarry.import_csv(mut db,"t","id,s\n1,\"5\"\n2,")? == 2
+    let copy = quarry.deserialize(quarry.serialize(db))?
+    let result = quarry.query(copy,"select id,s from t order by id;")?
+    assert result.columns[1] == "s" && result.rows.len() == 2
+    assert result.rows[0].cells[0].number == 1
+    assert result.rows[0].cells[1].kind == "text"
+    assert result.rows[1].cells[1].kind == "null"
+}
+
+test "embedded query rejects extra statements and cannot mutate data" {
+    let db = quarry.Database {}
+    let _ = quarry.script(mut db,"create table t(id integer)")?
+    for sql in ["select * from t;select * from t","delete from t"] {
+        let result = quarry.query(db,sql) ?? quarry.ResultSet {}
+        assert result.columns.len() == 0
+    }
+}

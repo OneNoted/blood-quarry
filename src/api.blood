@@ -1,0 +1,28 @@
+namespace quarry
+
+pub struct ResultSet {
+    columns: Vec<str> = []
+    rows: Vec<Row> = []
+}
+
+fn result_set(mut table: Table) -> ResultSet {
+    let names: Vec<str> = []
+    for c in table.columns { names.push(c.name.clone()) }
+    ResultSet { columns: move names, rows: move table.rows }
+}
+
+pub fn query(db: Database, sql: str) -> ResultSet fails { Invalid } {
+    let p = Parser { tokens: lex(sql)? }
+    let table = select_result(mut p, db)?
+    let _ = take(mut p, ";")
+    if p.tokens[p.pos].kind != "end" { fail expected(p, "end of query") }
+    result_set(mut table)
+}
+
+pub fn serialize(db: Database) -> str {
+    pack(snapshot(db))
+}
+
+pub fn deserialize(bytes: str) -> Database fails { Invalid } {
+    restore(unpack(bytes)?)?
+}

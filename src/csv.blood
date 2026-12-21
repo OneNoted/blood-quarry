@@ -1,6 +1,6 @@
 namespace quarry
 
-struct Invalid { why: str }
+pub struct Invalid { why: str }
 struct Field { value: str, quoted: bool }
 struct Record { fields: Vec<Field> = [] }
 struct Cursor { pos: u64 = 0 }

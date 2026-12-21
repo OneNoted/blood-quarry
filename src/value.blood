@@ -2,17 +2,17 @@ namespace quarry
 
 const MAX_INT: i64 = 9223372036854775807i64
 
-struct Value {
+pub struct Value {
     kind: str = "null"
     number: i64 = 0
     text: str = ""
 }
 
-fn integer(n: i64) -> Value {
+pub fn integer(n: i64) -> Value {
     Value { kind: "integer", number: n }
 }
 
-fn string_value(s: str) -> Value {
+pub fn string_value(s: str) -> Value {
     Value { kind: "text", text: s.clone() }
 }
 
