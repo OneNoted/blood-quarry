@@ -1,0 +1,65 @@
+namespace quarry
+
+struct Database { tables: Vec<Table> = [] }
+
+fn lookup(db: Database, source: str) -> u64 fails { Invalid } {
+    for i in 0..db.tables.len() {
+        if lower(db.tables[i].name) == lower(source) { return i }
+    }
+    fail Invalid { why: "no such table: $source" }
+}
+
+fn register(mut db: Database, t: Table) fails { Invalid } {
+    let found = lookup(db, t.name) ?? NONE
+    if found != NONE { fail Invalid { why: "table already exists: ${t.name}" } }
+    for i in 0..t.columns.len() {
+        let c = t.columns[i]
+        if c.kind != "any" && c.kind != "integer" && c.kind != "text" {
+            fail Invalid { why: "unknown type: ${c.kind}" }
+        }
+        for j in 0..i {
+            if lower(t.columns[j].name) == lower(c.name) { fail Invalid { why: "duplicate column: ${c.name}" } }
+        }
+    }
+    db.tables.push(t.clone())
+}
+
+fn create_table(mut p: Parser, mut db: Database) fails { Invalid } {
+    require(mut p, "table")?
+    let t = Table { name: name(mut p)? }
+    require(mut p, "(")?
+    loop {
+        let col = name(mut p)?
+        let kind = lower(name(mut p)?)
+        t.columns.push(Column { source: t.name.clone(), name: move col, kind: move kind })
+        if !take(mut p, ",") { break }
+    }
+    require(mut p, ")")?
+    register(mut db, t)?
+}
+
+fn query_table(db: Database, mut q: Query) -> Table fails { Invalid } {
+    let input = db.tables[lookup(db, q.source)?].clone()
+    for spec in q.joins {
+        let right = lookup(db, spec.source)?
+        input = hash_join(input, db.tables[right], spec)?
+    }
+    execute(mut q, input)?
+}
+
+fn script(mut db: Database, sql: str) -> str fails { Invalid } {
+    let p = Parser { tokens: lex(sql)? }
+    let out = ""
+    while p.tokens[p.pos].kind != "end" {
+        if take(mut p, ";") { continue }
+        if take(mut p, "create") {
+            create_table(mut p, mut db)?
+        } else {
+            let q = select_query(mut p)?
+            if out != "" { out.push("\n") }
+            out.push(output(query_table(db, mut q)?))
+        }
+        if p.tokens[p.pos].kind != "end" { require(mut p, ";")? }
+    }
+    out
+}

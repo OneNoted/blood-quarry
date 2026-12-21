@@ -1,8 +1,8 @@
 namespace quarry
 
-struct Column { source: str, name: str }
+struct Column { kind: str = "any", source: str, name: str }
 struct Row { cells: Vec<Value> = [] }
-struct Table { columns: Vec<Column> = [], rows: Vec<Row> = [] }
+struct Table { name: str = "", columns: Vec<Column> = [], rows: Vec<Row> = [] }
 
 fn lower(s: str) -> str {
     std.text.ascii_lower_str(s)
@@ -11,7 +11,7 @@ fn lower(s: str) -> str {
 fn table(source: str, data: str) -> Table fails { Invalid } {
     let records = csv(data)?
     if records.len() == 0 { fail Invalid { why: "$source: missing header" } }
-    let result = Table {}
+    let result = Table { name: source.clone() }
     for field in records[0].fields {
         if field.value == "" { fail Invalid { why: "$source: empty column name" } }
         for col in result.columns {

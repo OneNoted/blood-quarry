@@ -1,6 +1,6 @@
 namespace quarry
 
-const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE"
+const USAGE: str = "usage: quarry SQL FILE [JOIN_FILE ...]\n       quarry normalize|profile FILE\n       quarry memory SQL"
 
 pub fn main() -> u8 {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc } {
@@ -11,6 +11,12 @@ pub fn main() -> u8 {
         }
         try {
             if args.len() < 2 || ((args[0] == "normalize" || args[0] == "profile") && args.len() != 2) { fail Invalid { why: USAGE } }
+            if args[0] == "memory" && args.len() == 2 {
+                let db = Database {}
+                let out = script(mut db, args[1])?
+                if out != "" { std.sys.Stdio.println(out) }
+                return 0
+            }
             let data = std.sys.Fs.read_text(args[1])?
             if args[0] == "profile" {
                 std.sys.Stdio.println(profile(table(args[1], data)?))

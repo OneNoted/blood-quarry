@@ -1,0 +1,17 @@
+namespace quarry
+
+fn memory(sql: str) -> str fails { Invalid } {
+    let db = Database {}
+    script(mut db, sql)?
+}
+
+test "scripts share tables and quoted semicolons are data" {
+    let sql = "create table t(id integer, \"a;b\" text); -- ;\nselect * from t;select count(*) as n from T;"
+    assert memory(sql)? == "id,a;b\nn\n0"
+}
+
+test "catalog rejects ambiguous schemas and unsupported types" {
+    for s in ["create table t(x text,X any)", "create table t(x money)", "select * from missing", "create table t(x any);create table T(a any)"] {
+        assert (memory(s) ?? "error") == "error"
+    }
+}

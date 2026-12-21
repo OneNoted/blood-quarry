@@ -68,6 +68,13 @@ fn reference(mut p: Parser) -> Expr fails { Invalid } {
 
 fn parse(sql: str) -> Query fails { Invalid } {
     let p = Parser { tokens: lex(sql)? }
+    let q = select_query(mut p)?
+    let _ = take(mut p, ";")
+    if p.tokens[p.pos].kind != "end" { fail expected(p, "end of query") }
+    q
+}
+
+fn select_query(mut p: Parser) -> Query fails { Invalid } {
     let q = Query {}
     require(mut p, "select")?
     q.distinct = take(mut p, "distinct")
@@ -107,8 +114,6 @@ fn parse(sql: str) -> Query fails { Invalid } {
         q.limit = natural(mut p)?
         if take(mut p, "offset") { q.offset = natural(mut p)? }
     }
-    let _ = take(mut p, ";")
-    if p.tokens[p.pos].kind != "end" { fail expected(p, "end of query") }
     check_depth(q.nodes)?
     q
 }
