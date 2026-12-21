@@ -11,7 +11,9 @@ fn report(mut p: Parser, db: Database) -> str fails { Invalid } {
         return describe(db.tables[i])
     }
     if take(mut p, "explain") {
+        let run = take(mut p, "analyze")
         let q = select_query(mut p)?
+        if run { return analyze(db, mut q)? }
         return explain(db, mut q)?
     }
     output(select_result(mut p, db)?)

@@ -14,6 +14,7 @@ struct Expr {
 }
 struct Item { expr: u64, alias: str = "" }
 struct Query {
+    metrics: Metrics = Metrics {}
     windows: Vec<Window> = []
     relation: str = ""
     joins: Vec<Join> = []

@@ -66,10 +66,11 @@ fn project(q: Query, row: Row) -> Row fails { Invalid } {
     out
 }
 
-struct Page { seen: Map<str, bool> = Map.new(), skip: u64 = 0 }
+struct Page { projected: u64 = 0, seen: Map<str, bool> = Map.new(), skip: u64 = 0 }
 
 fn emit(mut result: Table, mut page: Page, q: Query, row: Row) fails { Invalid } {
     let out = project(q, row)?
+    page.projected += 1
     if q.distinct {
         let key = row_key(out)
         if page.seen.contains(key) { return }
@@ -103,13 +104,22 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
     if q.order.len() == 0 { page.skip = q.offset }
     if grouped(q) && q.groups.len() == 0 { buckets.states.push(initial(q, input.columns.len())) }
     let access = plan_access(q, input)
+    q.metrics.input = input.rows.len()
+    if access.ranged {
+        q.metrics.available = input.indexes[access.index].tree.leaves
+        q.metrics.branches = access.matches.branches
+        q.metrics.leaves = access.matches.leaves
+        q.metrics.candidates = access.matches.ids.len()
+    }
     let pending: Vec<Row> = []
     loop {
         if q.order.len() == 0 && result.rows.len() >= q.limit { break }
         let position = advance(mut access, input)
         if position == NONE { break }
         let row = input.rows[position]
+        q.metrics.visited += 1
         if q.filter != NONE && !predicate(evaluate(q, q.filter, row)?)? { continue }
+        q.metrics.matched += 1
         if q.windows.len() > 0 { pending.push(row.clone()) }
         else if grouped(q) {
             let slot = group_index(mut buckets, q, row)
@@ -127,6 +137,8 @@ fn execute(mut q: Query, input: Table) -> Table fails { Invalid } {
         if q.having != NONE && !predicate(evaluate(q, q.having, state)?)? { continue }
         emit(mut result, mut page, q, state)?
     }
+    q.metrics.groups = buckets.states.len()
+    q.metrics.projected = page.projected
     if q.order.len() > 0 { finish_rows(mut result, q) }
     result
 }

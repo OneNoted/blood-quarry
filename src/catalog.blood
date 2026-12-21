@@ -72,6 +72,7 @@ fn query_table(db: Database, mut q: Query) -> Table fails { Invalid } {
     for spec in q.joins {
         let right = lookup(db, spec.relation)?
         input = hash_join(input, db.tables[right], spec)?
+        q.metrics.joined.push(input.rows.len())
     }
     execute(mut q, input)?
 }
