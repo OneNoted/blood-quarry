@@ -3,9 +3,9 @@ namespace quarry
 priv const MAX_DEPTH: u64 = 200
 priv const NOT_RANK: u64 = 3
 priv const TEST_RANK: u64 = 4
-priv const TIGHTEST_RANK: u64 = 8
+priv const TIGHTEST_RANK: u64 = 9
 
-priv const OPERATORS: [(str, Binary, u64); 15] = [
+priv const OPERATORS: [(str, Binary, u64); 16] = [
     ("or", .Or, 1),
     ("and", .And, 2),
     ("=", .Equal, TEST_RANK),
@@ -16,11 +16,12 @@ priv const OPERATORS: [(str, Binary, u64); 15] = [
     ("<=", .LessEqual, 5),
     (">", .Greater, 5),
     (">=", .GreaterEqual, 5),
-    ("+", .Add, 6),
-    ("-", .Subtract, 6),
-    ("*", .Multiply, 7),
-    ("/", .Divide, 7),
-    ("%", .Remainder, 7),
+    ("+", .Arithmetic(.Add), 6),
+    ("-", .Arithmetic(.Subtract), 6),
+    ("*", .Arithmetic(.Multiply), 7),
+    ("/", .Arithmetic(.Divide), 7),
+    ("%", .Arithmetic(.Remainder), 7),
+    ("||", .Concat, 8),
 ]
 
 fn Parser.expression(mut p: Parser) -> Expr fails { Error } { p.nested(0)? }
@@ -42,6 +43,7 @@ fn Expr.fits(e: Expr, room: u64) -> bool {
         .Case { subject, arms, otherwise } => {
             optional_fits(subject, rest) && arms.all({ arm => arm.0.fits(rest) && arm.1.fits(rest) }) && optional_fits(otherwise, rest)
         }
+        .Call { arguments, .. } => arguments.all { a => a.fits(rest) },
         .Aggregate { argument, filter, .. } => optional_fits(argument, rest) && optional_fits(filter, rest),
         .Rank { over, .. } => over.fits(rest),
         .Neighbor { value, fallback, over, .. } => value.fits(rest) && optional_fits(fallback, rest) && over.fits(rest),
@@ -131,6 +133,7 @@ fn Parser.operand(mut p: Parser, depth: u64) -> Expr fails { Error } {
             return .Parameter(p.parameters - 1)
         }
         .Word("from") | .Symbol(_) | .End => fail p.expected("an expression"),
+        .Word("select") => fail p.expected("a value (a subquery goes into WITH)"),
         _ => {}
     }
     if p.lexemes[p.next].token is .Word(_) && p.lexemes[p.next + 1].token == .Symbol("(") {
@@ -191,6 +194,30 @@ fn Parser.call(mut p: Parser, name: str, depth: u64) -> Expr fails { Error } {
             let places: Expr = if p.take(",") { p.operators(1, depth)? } else { .Literal(.Integer(0)) }
             p.expect(")")?
             .Binary { op: .Round, left: value, right: places }
+        }
+        "cast" => {
+            let value = p.operators(1, depth)?
+            p.expect("as")?
+            let kind = Type.from_name(p.name()?)?
+            p.expect(")")?
+            .Unary { op: .Cast(kind), value }
+        }
+        "replace" => {
+            let text = p.operators(1, depth)?
+            p.expect(",")?
+            let from = p.operators(1, depth)?
+            p.expect(",")?
+            let to = p.operators(1, depth)?
+            p.expect(")")?
+            .Call { function: .Replace, arguments: [text, from, to] }
+        }
+        "substr" => {
+            let text = p.operators(1, depth)?
+            p.expect(",")?
+            let arguments: Vec<Expr> = [text, p.operators(1, depth)?]
+            if p.take(",") { arguments.push(p.operators(1, depth)?) }
+            p.expect(")")?
+            .Call { function: .Substring, arguments }
         }
         "nullif" => {
             let left = p.operators(1, depth)?

@@ -68,6 +68,7 @@ fn Scope.bind(s: Scope, e: Expr, mut calls: Calls) -> Scalar fails { Error } {
             }
             .Case { subject, arms: bound, otherwise: s.bind_optional(otherwise, mut calls)? }
         }
+        .Call { function, arguments } => .Call { function, arguments: [s.bind(a, mut calls)? for a in arguments] },
         .Aggregate { function, distinct, argument, filter } => {
             let argument = s.bind_optional_row(argument, "an aggregate")?
             let filter = s.bind_optional_row(filter, "an aggregate")?

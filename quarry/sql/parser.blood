@@ -8,7 +8,7 @@ pub fn Script.parse(sql: str) -> Script fails { Error } {
     while !p.is_done() {
         if p.take(";") { continue }
         statements.push(p.statement()?)
-        if !p.is_done() { p.expect(";")? }
+        if !p.is_done() && !p.sees(";") { fail p.expected("the end of the statement") }
     }
     Script { statements, parameters: p.parameters }
 }
@@ -329,6 +329,7 @@ fn Parser.select(mut p: Parser) -> Select fails { Error } {
     if p.take("from") {
         from = .Some(p.from()?)
         while p.join()? is .Some(join) { joins.push(join.clone()) }
+        if p.sees(",") { fail p.expected("JOIN instead of a comma") }
     } else if !p.is_done() && !AFTER_ITEMS.any({ word => p.sees(word) }) {
         fail p.expected("from")
     }
@@ -369,6 +370,7 @@ fn Parser.alias(mut p: Parser) -> Option<str> fails { Error } {
 }
 
 fn Parser.from(mut p: Parser) -> From fails { Error } {
+    if p.sees("(") { fail p.expected("a table (a subquery goes into WITH)") }
     let table = p.name()?
     From { table: table.clone(), label: p.alias()? ?? table }
 }

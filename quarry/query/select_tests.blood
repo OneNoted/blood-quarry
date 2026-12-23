@@ -117,7 +117,7 @@ test "except and intersect drop duplicates and group from the left" {
 test "set operators are checked even without rows" {
     let schema = "create table t(a any, b any);"
     assert refusal("$schema select a from t union select * from t") == "UNION needs the same number of columns on both sides"
-    assert refusal("$schema select a from t limit 1 union select a from t").starts_with("expected ; at byte")
+    assert refusal("$schema select a from t limit 1 union select a from t").starts_with("expected the end of the statement at byte")
     assert refusal("$schema select a from t except all select b from t").starts_with("expected select at byte")
 }
 

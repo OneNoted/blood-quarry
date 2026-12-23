@@ -29,9 +29,9 @@ test "a number keeps its point and exponent" {
 
 test "syntax errors say what was expected and where" {
     for bad in [
-        ("!", "expected SQL at byte 0"),
-        ("select é from t", "expected SQL at byte 7"),
-        ("select 'abc", "expected a closing quote for the one at byte 7"),
+        ("!", "expected a name, a value or an operator at byte 0"),
+        ("select é from t", "expected a name, a value or an operator at byte 7"),
+        ("select 'abc", "expected a closing quote for this one at byte 7"),
         ("sel", "expected a statement at byte 0"),
         ("select", "expected an expression at byte 6"),
         ("select a, from t", "expected an expression at byte 10"),
@@ -41,11 +41,16 @@ test "syntax errors say what was expected and where" {
         ("select case a then b end from t", "expected when at byte 14"),
         ("select * from t limit -1", "expected a whole number at byte 22"),
         ("select * from t limit 18446744073709551616", "expected a smaller number at byte 22"),
-        ("select a from t select b from t", "expected ; at byte 16"),
+        ("select a from t select b from t", "expected the end of the statement at byte 16"),
         ("select 9223372036854775808 from t", "expected a smaller integer at byte 7"),
         ("select a from t order by a nulls", "expected last at byte 32"),
         ("select rank() from t", "expected over at byte 14"),
         ("select a not 1 from t", "expected IN, BETWEEN or LIKE at byte 13"),
+        ("select 1 from t, u", "expected JOIN instead of a comma at byte 15"),
+        ("select 1 from (select 1)", "expected a table (a subquery goes into WITH) at byte 14"),
+        ("select 1 where 1 in (select 1)", "expected a value (a subquery goes into WITH) at byte 21"),
+        ("select cast(1 as integer", "expected ) at byte 24"),
+        ("select substr('a', 1, 2, 3)", "expected ) at byte 23"),
     ] {
         assert refusal_to_parse(bad.0) == bad.1
     }
@@ -64,7 +69,7 @@ test "an error points at the line it is about" {
         let _ = Script.parse(sql)?
         ""
     } catch { error => error.explain(sql) }
-    assert shown == "line 2: expected ;\n  from t wher a = 1\n              ^"
+    assert shown == "line 2: expected the end of the statement\n  from t wher a = 1\n              ^"
 }
 
 priv fn explained(sql: str) -> str {
@@ -74,6 +79,12 @@ priv fn explained(sql: str) -> str {
         let _ = db.run(sql, [])?
         "accepted"
     } catch { error => error.explain(sql) }
+}
+
+test "the place of an error is kept behind tabs and in a long line" {
+    assert explained("select id\n\tfrom\torders nope nope") == "line 2: expected the end of the statement\n  \tfrom\torders nope nope\n  \t    \t            ^"
+    let shown = explained("select 1${" ".repeat(500)}+ nope${" ".repeat(500)}from orders")
+    assert shown.contains("\n  ...") && shown.contains("...\n  ${" ".repeat(103)}^\n") && shown.len() < 600
 }
 
 test "an unknown column is shown in its place with the columns there are" {

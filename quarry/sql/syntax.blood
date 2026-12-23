@@ -91,13 +91,14 @@ enum Expr {
     Between { value: Expr, low: Expr, high: Expr }
     In { value: Expr, options: Vec<Expr> }
     Case { subject: Option<Expr>, arms: Vec<(Expr, Expr)>, otherwise: Option<Expr> }
+    Call { function: TextFunction, arguments: Vec<Expr> }
     Aggregate { function: Function, distinct: bool, argument: Option<Expr>, filter: Option<Expr> }
     Rank { kind: Ranking, over: Over }
     Neighbor { side: Side, value: Expr, offset: u64, fallback: Option<Expr>, over: Over }
 }
 
 @derive(Copy, Eq)
-enum Unary { Negate, Not, IsNull, Abs, Lower, Upper, Trim, Length }
+enum Unary { Negate, Not, IsNull, Abs, Lower, Upper, Trim, Length, Cast(Type) }
 
 @derive(Copy, Eq)
 enum Binary {
@@ -110,15 +111,18 @@ enum Binary {
     LessEqual
     Greater
     GreaterEqual
-    Add
-    Subtract
-    Multiply
-    Divide
-    Remainder
+    Arithmetic(Arithmetic)
+    Concat
     Round
     Coalesce
     NullIf
 }
+
+@derive(Copy, Eq)
+enum Arithmetic { Add, Subtract, Multiply, Divide, Remainder }
+
+@derive(Copy, Eq)
+enum TextFunction { Replace, Substring }
 
 @derive(Copy, Eq)
 enum Function { Count, Sum, Average, Min, Max }

@@ -56,7 +56,7 @@ priv fn Aggregate.add(a: Aggregate, mut tally: Tally, row: [Value]) fails { Erro
         .Count => {}
         .Sum | .Average => {
             let zero: Value = if a.function is .Average { .Decimal(decimal.Decimal.ZERO) } else { .Integer(0) }
-            tally.value = Binary.apply(.Add, if first { zero } else { tally.value.clone() }, value)?
+            tally.value = Arithmetic.Add.apply(if first { zero } else { tally.value.clone() }, value)?
         }
         .Min => if first || value < tally.value { tally.value = value },
         .Max => if first || value > tally.value { tally.value = value },

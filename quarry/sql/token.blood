@@ -14,8 +14,8 @@ enum Token {
 
 struct Lexeme { token: Token, at: u64 }
 
-priv const SYMBOLS: [str; 18] = [
-    "<=", ">=", "<>", "!=", "<", ">", "=", "+", "-", "*", "/", "%", "(", ")", ",", ".", ";", "?",
+priv const SYMBOLS: [str; 19] = [
+    "||", "<=", ">=", "<>", "!=", "<", ">", "=", "+", "-", "*", "/", "%", "(", ")", ",", ".", ";", "?",
 ]
 
 priv fn is_word_byte(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
@@ -74,7 +74,7 @@ priv fn read_symbol(sql: str, mut at: u64) -> Token fails { Error } {
             return if symbol == "?" { .Parameter } else { .Symbol(symbol.clone()) }
         }
     }
-    fail .Syntax { expected: "SQL", at }
+    fail .Syntax { expected: "a name, a value or an operator", at }
 }
 
 priv fn read_quoted(sql: str, mut at: u64) -> str fails { Error } {
@@ -83,7 +83,7 @@ priv fn read_quoted(sql: str, mut at: u64) -> str fails { Error } {
     let text = ""
     loop {
         let from = at + 1
-        let end = sql.find_from(mark, from) ?? fail .Syntax { expected: "a closing quote for the one", at: start }
+        let end = sql.find_from(mark, from) ?? fail .Syntax { expected: "a closing quote for this one", at: start }
         text.push(sql[from..end])
         at = end + 1
         if !sql.matches_at(at, mark) { return text }

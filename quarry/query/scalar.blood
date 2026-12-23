@@ -9,6 +9,7 @@ enum Scalar {
     Between { value: Scalar, low: Scalar, high: Scalar }
     In { value: Scalar, options: Vec<Scalar> }
     Case { subject: Option<Scalar>, arms: Vec<(Scalar, Scalar)>, otherwise: Option<Scalar> }
+    Call { function: TextFunction, arguments: Vec<Scalar> }
 }
 
 struct Constant { value: Value }
@@ -42,6 +43,10 @@ fn Scalar.evaluate(e: Scalar, row: [Value]) -> Value fails { Error } {
                 if chosen.truth()? == .Some(true) { return arm.1.evaluate(row)? }
             }
             if otherwise is .Some(value) { value.evaluate(row)? } else { .Null }
+        }
+        .Call { function, arguments } => {
+            let values: Vec<Value> = [a.evaluate(row)? for a in arguments]
+            function.apply(values)?
         }
     }
 }
@@ -79,28 +84,75 @@ priv fn is_in(value: Value, options: [Scalar], row: [Value]) -> Value fails { Er
 }
 
 fn Unary.apply(op: Unary, value: Value) -> Value fails { Error } {
-    if op is .IsNull { return Value.from_bool(value is .Null) }
-    if value is .Null { return .Null }
     match op {
+        .IsNull => Value.from_bool(value is .Null),
+        _ if value is .Null => .Null,
         .Negate => value.negated()?,
         .Abs => if value.decimal()?.is_negative() { value.negated()? } else { value.clone() }
         .Not => Value.from_bool(value.truth()? == .Some(false)),
         .Lower => .Text(std.text.ascii_lower_str(value.text())),
         .Upper => .Text(std.text.ascii_upper_str(value.text())),
         .Trim => .Text(value.text().trim()),
-        .Length => Value.count(char_count(value.text())),
-        .IsNull => .Null,
+        .Length => Value.count(value.text().char_count()),
+        .Cast(kind) => value.cast(kind)?,
     }
+}
+
+priv fn Value.cast(v: Value, kind: Type) -> Value fails { Error } {
+    match kind {
+        .Any => v.clone(),
+        .Text => .Text(v.text()),
+        .Decimal => .Decimal(v.read_number()?),
+        .Integer => .Integer(if v is .Integer(n) { n } else { v.read_number()?.to_i64_trunc() ?? fail .Overflow(.Integer) }),
+    }
+}
+
+priv fn Value.read_number(v: Value) -> decimal.Decimal fails { Error } {
+    if v is .Text(text) { decimal.Decimal.parse_exact(text.trim()) ?? fail .NotNumber(v.clone()) } else { v.decimal()? }
+}
+
+fn TextFunction.apply(f: TextFunction, arguments: [Value]) -> Value fails { Error } {
+    if arguments.any({ a => a is .Null }) { return .Null }
+    let text = arguments[0].text()
+    match f {
+        .Replace => {
+            let from = arguments[1].text()
+            .Text(if from.is_empty() { text } else { text.replace(from, arguments[2].text()) })
+        }
+        .Substring => {
+            let start = arguments[1].whole()?
+            let length = if arguments.len() > 2 { arguments[2].whole()? } else { std.i64.MAX }
+            .Text(substring(text, start, length))
+        }
+    }
+}
+
+priv fn Value.whole(v: Value) -> i64 fails { Error } { v.decimal()?.to_i64_trunc() ?? fail .Overflow(.Integer) }
+
+priv fn substring(text: str, start: i64, length: i64) -> str {
+    let count = text.char_count().to_i64()
+    let one_end = if start > 0 { start - 1 } else if start < 0 { count.saturating_add(start) } else { -1 }
+    let other_end = one_end.saturating_add(length)
+    let from = std.num.clamp(std.num.min(one_end, other_end), 0, count)
+    let to = std.num.clamp(std.num.max(one_end, other_end), 0, count)
+    let begin = skip_chars(text, 0, from)
+    text[begin..skip_chars(text, begin, to - from)].clone()
+}
+
+priv fn skip_chars(text: str, from: u64, n: i64) -> u64 {
+    let at = from
+    for _ in 0..n { at += std.text.scalar_len(text.byte(at)) }
+    at
 }
 
 priv fn Value.negated(v: Value) -> Value fails { Error } {
     if v is .Integer(n) { .Integer(n.checked_neg() ?? fail .Overflow(.Integer)) } else { .Decimal(v.decimal()?.neg()) }
 }
 
-fn Binary.apply(op: Binary, left: Value, right: Value) -> Value fails { Error } {
-    if op is .NullIf { return if left == right { .Null } else { left.clone() } }
-    if left is .Null || right is .Null { return .Null }
+priv fn Binary.apply(op: Binary, left: Value, right: Value) -> Value fails { Error } {
     match op {
+        .NullIf => if left == right { .Null } else { left.clone() }
+        _ if left is .Null || right is .Null => .Null,
         .Equal => Value.from_bool(left == right),
         .Unequal => Value.from_bool(left != right),
         .Less => Value.from_bool(left < right),
@@ -112,14 +164,19 @@ fn Binary.apply(op: Binary, left: Value, right: Value) -> Value fails { Error } 
             Value.from_bool(like(text, std.text.ascii_lower_str(right.text())))
         }
         .Round => round(left.decimal()?, right.decimal()?)?,
-        _ => {
-            if left is .Integer(a) && right is .Integer(b) { return op.calculate_whole(a, b)? }
-            op.calculate(left.decimal()?, right.decimal()?)?
-        }
+        .Concat => .Text("${left.text()}${right.text()}"),
+        .Arithmetic(kind) => kind.apply(left, right)?,
+        .Or => Value.from_bool(left.truth()? == .Some(true) || right.truth()? == .Some(true)),
+        .And => Value.from_bool(left.truth()? == .Some(true) && right.truth()? == .Some(true)),
+        .Coalesce => left.clone(),
     }
 }
 
-priv fn Binary.calculate_whole(op: Binary, a: i64, b: i64) -> Value fails { Error } {
+fn Arithmetic.apply(op: Arithmetic, left: Value, right: Value) -> Value fails { Error } {
+    if left is .Integer(a) && right is .Integer(b) { op.calculate_whole(a, b)? } else { op.calculate(left.decimal()?, right.decimal()?)? }
+}
+
+priv fn Arithmetic.calculate_whole(op: Arithmetic, a: i64, b: i64) -> Value fails { Error } {
     if b == 0 && (op is .Divide || op is .Remainder) { return .Null }
     try {
         match op {
@@ -128,14 +185,13 @@ priv fn Binary.calculate_whole(op: Binary, a: i64, b: i64) -> Value fails { Erro
             .Multiply => .Integer(a.checked_mul(b)?),
             .Divide => .Integer(a.checked_div(b)?),
             .Remainder => .Integer(a.checked_rem(b)?),
-            _ => .Null,
         }
     } catch {
         std.Overflow {} | std.DivByZero {} => fail .Overflow(.Integer),
     }
 }
 
-priv fn Binary.calculate(op: Binary, a: decimal.Decimal, b: decimal.Decimal) -> Value fails { Error } {
+priv fn Arithmetic.calculate(op: Arithmetic, a: decimal.Decimal, b: decimal.Decimal) -> Value fails { Error } {
     if b.is_zero() && (op is .Divide || op is .Remainder) { return .Null }
     match op {
         .Add => .Decimal(a.checked_add(b) ?? fail .Overflow(.Decimal)),
@@ -143,7 +199,6 @@ priv fn Binary.calculate(op: Binary, a: decimal.Decimal, b: decimal.Decimal) -> 
         .Multiply => .Decimal(a.checked_mul(b) ?? fail .Overflow(.Decimal)),
         .Divide => .Decimal(divide(a, b)?),
         .Remainder => .Decimal(a.checked_rem(b) ?? fail .Overflow(.Decimal)),
-        _ => .Null,
     }
 }
 
@@ -161,12 +216,6 @@ fn divide(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Err
 priv fn round(d: decimal.Decimal, places: decimal.Decimal) -> Value fails { Error } {
     let wanted = std.num.clamp(places.to_i64_trunc() ?? fail .Overflow(.Decimal), 0, decimal.Decimal.MAX_SCALE.to_i64())
     .Decimal(d.rescale(wanted.to_u8(), .HalfAwayFromZero) ?? d)
-}
-
-priv fn char_count(text: str) -> u64 {
-    let n: u64 = 0
-    for _ in text.chars() { n += 1 }
-    n
 }
 
 priv fn like(text: [u8], pattern: [u8]) -> bool {

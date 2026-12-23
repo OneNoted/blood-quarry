@@ -118,6 +118,24 @@ test "text functions read a number as it is printed" {
     assert answer("select length(1.50), upper(7), trim(-0.5) = '-0.5'")? == "expr1,expr2,expr3\n4,\"7\",1"
 }
 
+test "texts are joined, cut and replaced" {
+    assert refusal("select 'x' || 1 + 1") == "expected a number, found text 'x1'"
+    assert answer("select 'a' || 1.50 || 'b', null || 'a', -1 || 2")? == "expr1,expr2,expr3\na1.50b,,\"-12\""
+    assert answer("select substr('åbcd', 2, 2), substr('åbcd', -3), substr('åbcd', 3, -2), substr('åbcd', 0, 2), substr('å', 5), substr('a', null)")? == "expr1,expr2,expr3,expr4,expr5,expr6\nbc,bcd,åb,å,\"\","
+    assert answer("select replace('1,234,5', ',', ''), replace('aaa', 'aa', 'b'), replace('a', '', 'x')")? == "expr1,expr2,expr3\n\"12345\",ba,a"
+    assert refusal("select substr('a', 'b')") == "expected a number, found text 'b'"
+}
+
+test "cast turns texts into numbers and back" {
+    assert answer("select cast('1.50' as decimal) + 1, cast(' 7 ' as integer), cast(-2.9 as integer), cast(1.50 as text) = '1.50', cast(null as integer), cast(3 as decimal) / 2")? == "expr1,expr2,expr3,expr4,expr5,expr6\n2.50,7,-2,1,,1.5"
+    let money = "price\n\"$$1,200.50\"\n$$5"
+    assert answer_over(money, "select sum(cast(replace(replace(price, '$$', ''), ',', '') as decimal)) as total from t")? == "total\n1205.50"
+    assert refusal("select cast('five' as decimal)") == "expected a number, found text 'five'"
+    assert refusal("select cast(1e20 as integer)") == "integer overflow"
+    assert refusal("select cast(1 as money)") == "no such type: money; the types are any, integer, decimal, text"
+    assert refusal_over("a", "select cast(sum(1) as text), a from t") == "a is neither grouped nor aggregated"
+}
+
 test "text functions count code points and fold ASCII case" {
     let s = "s,n\n åBc🚗 ,-5\n,"
     assert answer_over(s, "select upper(trim(s)), lower(s), length(s), abs(n) from t")? == "expr1,expr2,expr3,expr4\nåBC🚗, åbc🚗 ,6,5\n,,,"

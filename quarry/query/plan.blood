@@ -127,6 +127,7 @@ fn Scalar.check_grouped(e: Scalar, keys: [Scalar], inputs: [Field]) fails { Erro
             value.check_grouped(keys, inputs)?
             for option in options { option.check_grouped(keys, inputs)? }
         }
+        .Call { arguments, .. } => for a in arguments { a.check_grouped(keys, inputs)? }
         .Case { subject, arms, otherwise } => {
             if subject is .Some(subject) { subject.check_grouped(keys, inputs)? }
             for arm in arms {
