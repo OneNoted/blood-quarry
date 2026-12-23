@@ -1,0 +1,43 @@
+namespace quarry.wasm
+
+@derive(std.Json)
+pub struct Request {
+    pub sql: str
+    pub tables: Vec<Source>
+    @std.Json(default: true)
+    pub parameters: Vec<quarry.Value>
+}
+
+@derive(std.Json)
+pub struct Source { pub name: str, pub csv: str }
+
+@derive(std.Json)
+pub struct Reply { pub results: Vec<quarry.ResultSet>, pub error: Option<Problem> }
+
+@derive(std.Json)
+pub struct Problem { pub message: str, pub at: Option<u64> }
+
+pub fn answer(request: [u8]) -> str {
+    let reply = try {
+        let asked: Request = std.json.decode_bytes(request)?
+        let db = quarry.Database.new()
+        for table in asked.tables { let _ = db.import_csv(table.name, table.csv)? }
+        Reply { results: db.run(asked.sql, asked.parameters)?, error: .None }
+    } catch {
+        std.json.Bad { at, .. } => refuse("the request is not valid JSON at byte $at", .None),
+        quarry.Error.Syntax { expected, at } => refuse("expected $expected", .Some(at)),
+        error => refuse(error.message(), .None),
+    }
+    std.json.encode(reply)
+}
+
+priv fn refuse(message: str, at: Option<u64>) -> Reply {
+    Reply { results: [], error: .Some(Problem { message: message.clone(), at }) }
+}
+
+@export("quarry_run")
+pub fn run(request: [u8], mut reply: [u8]) -> u32 {
+    let text = answer(request)
+    if text.len() <= reply.len() { let _ = reply.copy_bytes(text) }
+    text.len().to_u32()
+}

@@ -8,7 +8,11 @@ run = "blood lint"
 run = "blood test"
 
 [tasks.build]
-run = "mkdir -p build && blood build -o build/quarry"
+run = [
+  "mkdir -p build",
+  "blood build -o build/quarry",
+  "blood build quarry.wasm --target wasm32-unknown-unknown --emit cdylib -o build/quarry.wasm",
+]
 
 [tasks.oracle]
 depends = ["build"]

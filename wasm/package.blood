@@ -1,0 +1,6 @@
+Package {
+    name: "quarry.wasm"
+    caps: []
+    deps: [Dep { name: "quarry", caps: [] }]
+    ffi: Ffi { symbols: ["quarry_*"] }
+}

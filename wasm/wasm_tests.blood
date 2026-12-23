@@ -1,0 +1,14 @@
+namespace quarry.wasm
+
+test "a request with CSV text is answered as JSON" {
+    let reply = answer("""
+        {"sql": "select name, n from t where n > ? order by n desc", "tables": [{"name": "t", "csv": "name,n\\na,1\\nb,5\\n,9"}], "parameters": [2]}
+        """)
+    assert reply == "{\"results\":[{\"columns\":[\"name\",\"n\"],\"rows\":[[null,9],[\"b\",5]]}],\"error\":null}"
+}
+
+test "mistakes come back with their place" {
+    assert answer("{\"sql\":\"select , from t\",\"tables\":[]}") == "{\"results\":[],\"error\":{\"message\":\"expected an expression\",\"at\":7}}"
+    assert answer("{\"sql\":\"select 1 from t\",\"tables\":[]}") == "{\"results\":[],\"error\":{\"message\":\"no such table: t\",\"at\":null}}"
+    assert answer("{\"sql\":1}").contains("the request is not valid JSON at byte 7")
+}
