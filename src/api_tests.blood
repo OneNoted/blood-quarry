@@ -48,7 +48,7 @@ test "prepared queries bind current schema without retaining prior arguments" {
     let db = quarry.Database {}
     let _ = quarry.script(mut db,"create table t(id integer primary key);insert into t values(3),(4)")?
     let stmt = quarry.prepare_select("select *,id+? as n from t where id=?")?
-    let args = [quarry.integer(2),quarry.integer(3)]
+    let args: Vec<quarry.Value> = [quarry.integer(2),quarry.integer(3)]
     let first = quarry.run_select(db,stmt,args)?
     assert first.rows[0].cells[1].number == 5
     let _ = quarry.script(mut db,"alter table t add s text default 'x'")?

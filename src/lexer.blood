@@ -25,11 +25,11 @@ fn lex(sql: str) -> Vec<Token> fails { Invalid } {
         } else if std.text.is_ascii_digit(b) {
             kind = "number"
             while c.pos < sql.len() && std.text.is_ascii_digit(sql.byte(c.pos)) { c.pos += 1 }
-            text = sql[start..c.pos]
+            text = sql[start..c.pos].clone()
         } else if std.text.is_ascii_alnum(b) || b == '_' {
             kind = "word"
             while c.pos < sql.len() && (std.text.is_ascii_alnum(sql.byte(c.pos)) || sql.byte(c.pos) == '_') { c.pos += 1 }
-            text = lower(sql[start..c.pos])
+            text = lower(sql[start..c.pos].clone())
         } else {
             if b > 127 || !",.*()+-/%;=<>!".contains(sql[start..start + 1]) {
                 fail Invalid { why: "unexpected character at byte $start" }
@@ -40,7 +40,7 @@ fn lex(sql: str) -> Vec<Token> fails { Invalid } {
                 if ((b == '<' || b == '>' || b == '!') && next == '=') || (b == '<' && next == '>') { c.pos += 1 }
             }
             kind = "symbol"
-            text = sql[start..c.pos]
+            text = sql[start..c.pos].clone()
             if text == "!" { fail Invalid { why: "expected != at byte $start" } }
         }
         tokens.push(Token { kind: move kind, text: move text, at: start })

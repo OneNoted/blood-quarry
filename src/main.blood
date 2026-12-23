@@ -1,13 +1,13 @@
 namespace quarry
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc } {
+    provide { std.sys.Host } {
         try {
             let args = std.os.args()
             let out = command(args)?
             if out != "" {
                 if args[0] != "normalize" { out.push("\n") }
-                let bytes = std.text.to_bytes(out)
+                let bytes = std.bytes.of_str(out)
                 try { std.sys.Stdio.write_out(bytes.view_of())? } catch {
                     std.sys.IoError { kind, .. } => {
                         std.sys.Stdio.eprintln("stdout write failed ($kind). The command already ran. Check stored changes before retrying.")

@@ -19,7 +19,7 @@ pub fn string_value(s: str) -> Value {
 fn infer(s: str) -> Value {
     if s == "" { return Value {} }
     let negative = s.starts_with("-")
-    let digits = if negative { s[1..s.len()] } else { s.clone() }
+    let digits = if negative { s[1..s.len()].clone() } else { s.clone() }
     if digits == "" || (digits.starts_with("0") && (digits.len() > 1 || negative)) { return string_value(s) }
     let n: i64 = 0
     for i in 0..digits.len() {

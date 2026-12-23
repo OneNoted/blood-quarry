@@ -19,7 +19,7 @@ test "reject damaged databases" {
     let db = Database {}
     let _ = script(mut db, PAIRS)?
     let data = snapshot(db)
-    for bad in ["", "quarry,1\n", data.replace("row,1,2","row,2,2"),data.replace("integer","bad"),data.replace("end,1","end,0"), data[0..data.len()-1]] {
+    for bad in ["", "quarry,1\n", data.replace("row,1,2","row,2,2"),data.replace("integer","bad"),data.replace("end,1","end,0"), data[0..data.len()-1].clone()] {
         assert !can_load(bad)
     }
 }

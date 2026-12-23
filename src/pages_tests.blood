@@ -8,16 +8,17 @@ test "page checksums follow Adler-32 and detect replacement or truncation" {
     let file = pack(body)
     assert page_count(body) == 2
     assert unpack(file)? == body
-    for bad in [file.replace("second","broken"),file[0..file.len()-1],file.replace("4096","4095")] {
+    for bad in [file.replace("second","broken"),file[0..file.len()-1].clone(),file.replace("4096","4095")] {
         assert (unpack(bad) ?? "error") == "error"
     }
 }
 
 test "read-only legacy access leaves bytes unchanged until a successful mutation" {
-    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
-        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
-        defer { let _ = try std.sys.Fs.remove_tree(dir) }
-        let path = "$dir/test.qdb"
+    provide { std.sys.Host } {
+        let temp = std.test.TempDir.with_prefix("quarry")?
+        let dir = temp.path().clone()
+        defer std.test.TempDir.close_quiet(move temp)
+        let path = "$dir/probe_test.qdb"
         let legacy = snapshot(Database {})
         publish(path,legacy)?
         let _ = store(path, Operation { sql: "show tables" })?
@@ -43,10 +44,11 @@ test "integrity checks the schema after byte verification" {
 }
 
 test "upgrade preserves original bytes and refuses backup collisions" {
-    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
-        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
-        defer { let _ = try std.sys.Fs.remove_tree(dir) }
-        let path = "$dir/test.qdb"
+    provide { std.sys.Host } {
+        let temp = std.test.TempDir.with_prefix("quarry")?
+        let dir = temp.path().clone()
+        defer std.test.TempDir.close_quiet(move temp)
+        let path = "$dir/probe_test.qdb"
         let db = Database {}
         let _ = script(mut db, PAIRS)?
         let data = snapshot(db)

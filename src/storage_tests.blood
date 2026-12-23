@@ -1,10 +1,11 @@
 namespace quarry
 
 test "published snapshot survives failures and refuses legacy lock directories" {
-    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
-        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
-        defer { let _ = try std.sys.Fs.remove_tree(dir) }
-        let path = "$dir/test.qdb"
+    provide { std.sys.Host } {
+        let temp = std.test.TempDir.with_prefix("quarry")?
+        let dir = temp.path().clone()
+        defer std.test.TempDir.close_quiet(move temp)
+        let path = "$dir/probe_test.qdb"
         let _ = store(path, Operation { sql: PAIRS })?
         let before = std.sys.Fs.read_text(path)?
         assert (store(path,Operation { sql: "delete from t;select bad from t" }) ?? "error") == "error"
@@ -20,26 +21,28 @@ test "published snapshot survives failures and refuses legacy lock directories" 
 }
 
 test "reopening a multi-buffer row leaves an unrelated orphan alone" {
-    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
-        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
-        defer { let _ = try std.sys.Fs.remove_tree(dir) }
-        let path = "$dir/test.qdb"
+    provide { std.sys.Host } {
+        let temp = std.test.TempDir.with_prefix("quarry")?
+        let dir = temp.path().clone()
+        defer std.test.TempDir.close_quiet(move temp)
+        let path = "$dir/probe_test.qdb"
         let text = "a,å\n"
         for i in 0..14 { text = "$text$text" }
         let sql = "create table t(v text);insert into t values('$text')"
         let _ = store(path, Operation { sql: sql })?
         let orphan = "$path.pending.0.0"
-        std.sys.Fs.write(orphan, std.text.to_bytes("incomplete"))?
+        std.sys.Fs.write(orphan, std.bytes.of_str("incomplete"))?
         assert store(path, Operation { sql: "select * from t" })? == "v\n\"${text}\""
         assert std.sys.Fs.read_text(orphan)? == "incomplete"
     }
 }
 
 test "read only accepts reports without opening a lock file" {
-    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
-        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
-        defer { let _ = try std.sys.Fs.remove_tree(dir) }
-        let path = "$dir/test.qdb"
+    provide { std.sys.Host } {
+        let temp = std.test.TempDir.with_prefix("quarry")?
+        let dir = temp.path().clone()
+        defer std.test.TempDir.close_quiet(move temp)
+        let path = "$dir/probe_test.qdb"
         assert (read_only(path,"show tables") ?? "missing") == "missing"
         assert !std.sys.Fs.exists(path)?
         let db = Database {}
@@ -53,9 +56,10 @@ test "read only accepts reports without opening a lock file" {
 }
 
 test "backup refuses replacement and preserves independent contents" {
-    provide { std.sys.SystemFs, std.os.Libc, std.sys.SystemEnv } {
-        let dir = std.os.temp_dir(std.sys.temp_dir(), "quarry")?
-        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+    provide { std.sys.Host } {
+        let temp = std.test.TempDir.with_prefix("quarry")?
+        let dir = temp.path().clone()
+        defer std.test.TempDir.close_quiet(move temp)
         let src = "$dir/src.qdb"
         let dst = "$dir/copy.qdb"
         let _ = store(src, Operation { sql: PAIRS })?

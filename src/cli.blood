@@ -63,7 +63,7 @@ fn command(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } fails { In
 }
 
 fn input_text(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
-    if path != "-" { return std.sys.Fs.read_text(path)? }
+    if path != "-" { return read_utf8(path)? }
     let bytes = std.bytes.Bytes.new()
     while std.sys.Stdio.read_in(mut bytes)? > 0 {}
     std.text.from_utf8_slice(bytes.view_of()) ?? fail Invalid { why: "standard input must be UTF-8" }

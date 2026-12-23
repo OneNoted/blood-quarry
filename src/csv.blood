@@ -44,7 +44,7 @@ fn csv(s: str) -> Vec<Record> fails { Invalid } {
                     if s.byte(cursor.pos) == 34 { fail Invalid { why: "unexpected quote at byte ${cursor.pos}" } }
                     cursor.pos += 1
                 }
-                value = s[start..cursor.pos]
+                value = s[start..cursor.pos].clone()
             }
             row.fields.push(Field { value: move value, quoted: quoted })
             if cursor.pos == s.len() { break }

@@ -8,7 +8,7 @@ pub struct ResultSet {
 fn result_set(mut table: Table) -> ResultSet {
     let names: Vec<str> = []
     for c in table.columns { names.push(c.name.clone()) }
-    ResultSet { columns: move names, rows: move table.rows }
+    ResultSet { columns: move names, rows: std.mem.take(mut table.rows) }
 }
 
 pub fn query(db: Database, sql: str) -> ResultSet fails { Invalid } {
