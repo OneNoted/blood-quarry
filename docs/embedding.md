@@ -1,34 +1,32 @@
 # Embedding Quarry in Blood
 
-The package exposes a `quarry` namespace. The [consumer tests](../src/api_tests.blood) use that namespace from a second namespace in the same package. To use the sources inside a single-package project, place Quarry's Blood modules in the source tree, keep the application entry point in your own namespace, and exclude the CLI, main and test files when unneeded. All database functions below are synchronous. The in-memory API needs no filesystem or process provider.
+The `quarry` folder is a package without file, network or process access. Add it with `blood pkg add github:OneNoted/blood-quarry --rev COMMIT --path quarry --name quarry`, then run `blood pkg lock`. The [database tests](../quarry/database_tests.blood) use it from another namespace.
 
 ```blood
 namespace shipping
 
-fn cheapest() -> str fails { quarry.Invalid } {
-    let db = quarry.Database {}
-    let _ = quarry.script(mut db, "create table rates(lane text primary key, price integer)")?
-    let _ = quarry.import_csv(mut db, "rates", "lane,price\nWest,8\nEast,5")?
-    let stmt = quarry.prepare_select("select lane,price from rates where price<=? order by price limit 1")?
-    let rows = quarry.run_select(db, stmt, [quarry.integer(7)])?
-    quarry.json(rows, false)?
+fn cheapest(limit: i64) -> str fails { quarry.Error } {
+    let db = quarry.Database.new()
+    let _ = db.run("create table rates(lane text primary key, price integer)", [])?
+    let _ = db.import_csv("rates", "lane,price\nWest,8\nEast,5")?
+    db.run("select lane, price from rates where price <= ? order by price limit 1", [.Integer(limit)])?[0].to_json()?
 }
 ```
 
-The example returns `[{"lane":"East","price":5}]`. Run `mise run test` for executable examples of each operation.
+`cheapest(7)` returns `[{"lane":"East","price":5}]` and a line break.
 
-## State and failure boundaries
+## State and failures
 
-Treat `Database` and `Statement` as opaque handles. A failed script leaves the supplied database unchanged. All failures use `quarry.Invalid { why }`. CSV text, SQL and serialized snapshots are UTF-8 strings. The caller owns persistence and synchronization when using this in-memory interface.
+A script that fails leaves the database unchanged. All functions fail with `quarry.Error`. `error.message()` describes it, and `error.explain(sql)` also points at a syntax error in the SQL. The caller stores the bytes and decides who may write.
 
-- `script(mut db, sql)` executes a complete batch and returns its combined CSV or metadata output. `script_params(mut db, sql, values)` binds positional arguments across the batch.
-- `query(db, sql)` and `query_params(db, sql, values)` return a single ResultSet. They accept WITH and compound queries. They reject trailing statements.
-- `prepare_select(sql)` parses one simple SELECT. `run_select(db, statement, values)` resolves the current schema on each call. Reuse the statement with different values or different catalogs.
-- `import_csv(mut db, source, data)` creates a table if needed. `append_rows(mut db, source, result)` maps typed result names to an existing schema. Both return the number of appended rows.
-- `serialize(db)` returns a checked snapshot. `deserialize(bytes)` validates the snapshot and rebuilds indexes before returning a database.
+- `db.run(sql, parameters)` runs a script and returns one `ResultSet` for each statement that answers something.
+- `quarry.Script.parse(sql)` keeps a parsed script for reuse. `script.parameters` counts its question marks, `script.tables()` names the tables it needs and `script.is_read_only()` tells whether it can change anything. Columns are looked up on each run, so a script follows schema changes.
+- `db.execute(script, parameters)` runs a parsed script. `db.answer(script, parameters)` does the same for a script that only reads, on a database it cannot change.
+- `db.import_csv(table, text)` creates a table if needed. `db.append(table, rows)` maps the column names of a `ResultSet` to an existing table. Both return the number of new rows.
+- `db.to_bytes()` returns a file with checksums. `quarry.Database.from_bytes(bytes)` checks it and rebuilds the indexes. `db.to_sql()` returns SQL that rebuilds the database.
 
-## Values and serialization
+## Values and results
 
-`ResultSet.columns` holds names in output order. Each item in `ResultSet.rows` has a `cells` vector. The value's `kind` is `integer`, `text` or `null`. Read `number` or `text` according to the kind. Construct inputs with `quarry.integer(n)`, `quarry.string_value(s)` or `quarry.Value {}` for NULL.
+A `quarry.Value` is `.Null`, `.Integer(i64)` or `.Text(str)`. `ResultSet.columns` holds names in output order and `ResultSet.rows` holds one list of values per row.
 
-`to_csv(result)` returns the header and records without a final record separator. Append a newline when writing a complete file, especially when the last record is a single null field. `json(result, false)` returns an array. Set the second argument to true for newline-delimited objects. Both JSON forms require unique keys.
+`to_csv()`, `to_json()`, `to_json_lines()` and `to_text()` print a result, each with a final line break. Both JSON forms fail if two columns have the same name.
