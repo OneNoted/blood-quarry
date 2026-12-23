@@ -1,9 +1,12 @@
 import csv
+import json
+import math
 import random
 import sqlite3
 import subprocess
 import sys
 import tempfile
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 QUARRY = Path(sys.argv[1]).resolve()
@@ -48,6 +51,10 @@ REFUSED = [
     "update tickets set priority=0 where id=10",
     "insert into tickets(id,priority) values(14,null)",
 ]
+
+
+NUMBERS = ["price", "price", "units", "cost", "0.5", "2.25", "3", "-1.125", ".25", "4.", "1e1", "0"]
+AGGREGATES = ["sum", "avg", "min", "max", "count", "sum(distinct", "count(distinct", "avg(distinct"]
 
 
 def quarry(*args, sql=None):
@@ -130,6 +137,116 @@ def check_ranges(root, rng):
     return count
 
 
+class Queries:
+    def __init__(self, rng):
+        self.rng = rng
+
+    def number(self, depth=2):
+        rng = self.rng
+        if depth == 0 or rng.random() < 0.3:
+            return rng.choice(NUMBERS)
+        a, b = self.number(depth - 1), self.number(depth - 1)
+        return rng.choice([
+            f"({a} + {b})", f"({a} - {b})", f"({a} * {b})", f"({a} / {rng.choice(['2', '4.0', '-8', '0', '0.0', '0.5'])})",
+            f"(- {a})", f"abs({a})", f"round({a})", f"coalesce({a}, {b})", f"nullif({a}, {b})", f"length(name)",
+            f"case when {self.condition(0)} then {a} else {b} end", f"case units when 1 then {a} when {b} then 0.5 end",
+        ])
+
+    def key(self, depth):
+        return next(e for e in iter(lambda: self.number(depth), None) if not e.strip("(-) ").isdigit())
+
+    def condition(self, depth=1):
+        rng = self.rng
+        if depth and rng.random() < 0.4:
+            return f"({self.condition(depth - 1)} {rng.choice(['and', 'or', 'and not'])} {self.condition(depth - 1)})"
+        a, b, c = (self.number(depth) for _ in range(3))
+        return rng.choice([
+            f"{a} {rng.choice(['=', '<>', '<', '<=', '>', '>='])} {b}", f"{a} {rng.choice(['', 'not '])}between {b} and {c}",
+            f"{a} {rng.choice(['', 'not '])}in ({b}, {c}, null)", f"{a} in ({b}, {c}, 5, 5.5)", f"{a} is null", a,
+            f"price {rng.choice(['=', '<', '>='])} {rng.choice(['0.5', '5', '5.0', '-2.25', '12.125'])}", "upper(name) like '%A%'",
+        ])
+
+    def aggregate(self):
+        function = self.rng.choice(AGGREGATES)
+        call = f"{function} {self.number(1)})" if "(" in function else f"{function}({self.number(1)})"
+        return call + self.rng.choice(["", "", f" filter(where {self.condition(0)})"])
+
+    def query(self):
+        rng = self.rng
+        where = rng.choice(["", f" where {self.condition()}"])
+        kind = rng.randrange(8)
+        a, b, c = self.key(2), self.key(2), self.key(1)
+        down = rng.choice(["", " desc", " desc nulls first", " nulls last"])
+        if kind == 0:
+            return f"select id, {a} as a, {b} / 3 as b, round({c}, {rng.randrange(4)}) as c from sales{where} order by id"
+        if kind == 1:
+            return f"select id, {a} as a from sales{where} order by {rng.choice(['a', b, '-a', '2'])}{down}, id limit 12 offset {rng.randrange(3)}"
+        if kind == 2:
+            key, group = rng.choice([(c, "k"), (c, c), (c, "1"), ("name", "name"), ("lower(name)", "lower(name)")])
+            having = rng.choice(["", " having n > 1", f" having {self.aggregate()} > 0.5"])
+            order = rng.choice(["k", "1", "k desc"])
+            return f"select {key} as k, count(*) as n, {self.aggregate()} as x, {self.aggregate()} / 2 as y from sales{where} group by {group}{having} order by {order}"
+        if kind == 3:
+            return f"select {self.aggregate()} as x, {self.aggregate()} as y, avg({a}) as z from sales{where}"
+        if kind == 4:
+            over = f"over(partition by {rng.choice(['name', c, 'units'])} order by {b}{down}, id)"
+            return f"select id, row_number() {over} as r, lag({a}, 1, 0.5) {over} as l, rank() over(order by {c}{down}) as k from sales{where} order by id"
+        if kind == 5:
+            return f"select distinct {c} as x, name from sales{where} order by {rng.choice(['x, name', '2, 1', 'name desc, x', f'{c}, name'])}"
+        if kind == 6:
+            return f"select {c} as x from sales{where} {rng.choice(['union', 'union all', 'intersect', 'except'])} select cost from sales order by {rng.choice(['x', '1 desc'])}"
+        return f"select a.id as i, b.id as j, a.price - b.cost as d from sales as a {rng.choice(['join', 'left join'])} sales as b on a.price = b.cost order by i, j"
+
+
+def close(a, b):
+    if isinstance(a, (int, float, Decimal)) and isinstance(b, (int, float, Decimal)):
+        return math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+    return a == b
+
+
+def check_decimals(root, rng):
+    db = sqlite3.connect(":memory:")
+    db.execute("create table sales(id integer, price real, cost real, units integer, name text)")
+    path = root / "sales.csv"
+    rows = [["1", "0.5", "5.0", "2", "Åsa"]]
+    for i in range(2, 41):
+        eighths = [rng.choice([None, rng.randint(-160, 160) / 8, float(rng.randint(-9, 9))]) for _ in range(2)]
+        cells = [None if n is None else rng.choice([str(n), f"{n:.4f}", f"{n:g}"]) for n in eighths]
+        rows.append([str(i), *cells, rng.choice([None, "0", "1", "2", "7"]), rng.choice(["Ada", "Bo", "a", "x y"])])
+    db.executemany("insert into sales values(?,?,?,?,?)", rows)
+    with path.open("w", newline="") as stream:
+        csv.writer(stream).writerows([["id", "price", "cost", "units", "name"], *rows])
+    stored = root / "sales.qdb"
+    answer("import", stored, "sales", path)
+    answer("db", stored, "create index by_price on sales(price) using btree; create index by_cost on sales(cost)")
+    queries = Queries(rng)
+    batch = [queries.query() for _ in range(1500)]
+    batch += [f"select {rng.choice(NUMBERS[4:])} {op} {rng.choice(NUMBERS[4:])} as x" for op in "+-*/" for _ in range(10)]
+    for start in range(0, len(batch), 50):
+        part = batch[start : start + 50]
+        lines = answer("-f", "json", "db", stored, sql=";".join(part)).splitlines()
+        for query, line in zip(part, lines, strict=True):
+            found = [list(row.values()) for row in json.loads(line, parse_float=Decimal)]
+            wanted = [list(row) for row in db.execute(query)]
+            if len(found) != len(wanted) or not all(close(a, b) for x, y in zip(found, wanted) for a, b in zip(x, y, strict=True)):
+                raise AssertionError((query, wanted, found))
+    return len(batch)
+
+
+def check_money(root, rng):
+    path = root / "money.csv"
+    rows = [(Decimal(rng.randint(-99999, 99999)).scaleb(-2), rng.randint(1, 9)) for _ in range(500)]
+    path.write_text("price,units\n" + "".join(f"{price},{units}\n" for price, units in rows))
+    cent = Decimal("0.01")
+    total = sum(price * units for price, units in rows)
+    tax = sum((price * Decimal("0.19")).quantize(cent, ROUND_HALF_UP) for price, _ in rows)
+    mean = (sum(price for price, _ in rows) / len(rows)).quantize(cent, ROUND_HALF_UP)
+    found = answer("select sum(price * units), sum(round(price * 0.19, 2)), round(avg(price), 2) from money", path)
+    if found.splitlines()[1] != f"{total},{tax},{mean}":
+        raise AssertionError((found, total, tax, mean))
+    return 1
+
+
 def check_scripts(root):
     count = 0
     for name, query in [
@@ -161,6 +278,7 @@ def main():
     with tempfile.TemporaryDirectory() as name:
         root = Path(name)
         count = check_files(root, rng) + check_ranges(root, rng) + check_scripts(root)
+        count += check_decimals(root, rng) + check_money(root, rng)
     print(f"Quarry and SQLite {sqlite3.sqlite_version} agree on {count} statements")
 
 
