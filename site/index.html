@@ -199,7 +199,7 @@
 <section class="reading" id="reading">
   <div class="words">
     <h2>How it reads your file</h2>
-    <p>The first line names the columns. Commas, semicolons or tabs separate the cells, and Quarry finds out which. A cell becomes a number only if it would print the same again, so a postcode keeps its zeros.</p>
+    <p>The first line names the columns. Commas, semicolons or tabs separate the cells, and Quarry finds out which. Blank lines are skipped, and a column without a name gets one. A cell becomes a number only if it would print the same again, so a postcode keeps its zeros.</p>
     <p>Decimals are exact. <code>0.1 + 0.2</code> is <code>0.3</code> here, and a column of prices adds up to the cent, with up to 28 digits.</p>
     <p>The query engine is one WebAssembly file of about {{size}} KB. It has no way to reach the network, and the rules of this page forbid requests to any other address. Files up to 64 MB open here.</p>
   </div>
@@ -212,7 +212,7 @@
       <tr><td>nothing</td><td>null</td></tr>
       <tr><td><code>""</code></td><td>an empty text</td></tr>
       <tr><td><code>12,50</code> between semicolons</td><td>the number 12.50</td></tr>
-      <tr><td><code>$5</code> or <code>1,234.50</code></td><td>text, and <code>sum</code> stops at it and shows it to you</td></tr>
+      <tr><td><code>$5</code> or <code>1,234.50</code></td><td>text, until <code>cast(replace(price, '$', '') as decimal)</code> makes it a number</td></tr>
     </tbody>
   </table>
 </section>
@@ -243,13 +243,13 @@ blood build -o build/quarry</pre>
     <h2>How it works</h2>
     <p>Quarry turns the text into statements, checks every name against the columns, and only then reads rows. That is why a wrong name is marked in its place, with the names there are.</p>
     <p>If a condition fits a key or an index, Quarry looks rows up instead of reading them all. Joins build a hash table.</p>
-    <p>A test runs 1,698 statements through Quarry and SQLite and compares the answers. 1,500 of them are random.</p>
-    <p>It is written in <a href="https://blood-lang.org">Blood</a>. The package that runs the queries has no access to files or the network, and the compiler checks that.</p>
+    <p>A test runs 1,903 statements through Quarry and SQLite and compares the answers. 1,500 of them are random.</p>
+    <p>It is written in <a href="https://blood-lang.org">Blood</a>. A Blood function that uses files or the network has to say so, and the compiler checks it. In the package that runs the queries, no function does.</p>
   </div>
   <div>
     <h2>What it does not do</h2>
     <ul>
-      <li>No subqueries, though WITH covers many of their uses. No date functions, no <code>||</code> and no <code>cast</code>.</li>
+      <li>No subqueries, though WITH covers many of their uses. No date functions.</li>
       <li>A join compares one column with one column.</li>
       <li>Window functions rank rows and look at neighbours. There are no running sums.</li>
       <li>Everything is held in memory, and a change writes the whole database file again.</li>

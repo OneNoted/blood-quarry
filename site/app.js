@@ -25,6 +25,7 @@ const sampleQuestions = [...document.querySelectorAll("[data-question]")].map((n
 let tables = []
 let ownTables = false
 let questions = sampleQuestions
+let draft = null
 let asked = 0
 let wrongAt = null
 let running = false
@@ -51,9 +52,10 @@ function paintEditor() {
 }
 
 function ask(index) {
-  asked = index % questions.length
-  $("question").textContent = questions[asked].title
-  $("sql").value = questions[asked].sql
+  const choices = draft ? [...questions, draft] : questions
+  asked = index % choices.length
+  $("question").textContent = choices[asked].title
+  $("sql").value = choices[asked].sql
   wrongAt = null
   paintEditor()
   return run()
@@ -109,7 +111,7 @@ function show(sql, { took, results, error }) {
   $("rows").replaceChildren(...(results.length ? results.map(block) : [make("p", "none", "The query ran and returned no table. Add a SELECT to see rows.")]))
   $("rows").scrollTop = 0
   $("save").hidden = results.length !== 1
-  const size = results.length === 1 ? counted(results[0].total) : `${results.length} results`
+  const size = results.length === 0 ? "Done" : results.length === 1 ? counted(results[0].total) : `${results.length} results`
   $("took").textContent = `${size} in ${took < 1 ? "under 1 ms" : `${Math.round(took)} ms`}`
 }
 
@@ -160,7 +162,7 @@ async function take(files) {
     try {
       const table = await readFile(file, [...(ownTables ? tables : []), ...added].map(({ name }) => name))
       const known = await engine.describe(table)
-      if (known.problem) throw new Error(`${file.name} was not opened. ${known.problem}.`)
+      if (known.problem) throw new Error(`${file.name} was not opened: ${known.problem.replace(`${table.name}: `, "")}.`)
       added.push({ ...table, ...known })
     } catch (failure) {
       problems.push(failure.message)
@@ -171,6 +173,7 @@ async function take(files) {
   tables = [...added, ...(ownTables ? tables : [])].map((table, i) => ({ ...table, tone: TONES[i % TONES.length] }))
   ownTables = true
   questions = askAbout(tables)
+  draft = null
   $("tables").replaceChildren(...tables.map(listTable))
   $("reset").hidden = false
   await engine.open(tables.map(({ name, csv }) => ({ name, csv })))
@@ -185,6 +188,7 @@ async function useSamples() {
   }))
   ownTables = false
   questions = sampleQuestions
+  draft = null
   $("tables").replaceChildren(...samples)
   $("reset").hidden = true
   $("notice").textContent = ""
@@ -192,7 +196,11 @@ async function useSamples() {
 }
 
 $("sql").addEventListener("input", () => {
-  if (questions.every(({ sql }) => sql !== $("sql").value)) $("question").textContent = "Your query"
+  const sql = $("sql").value
+  if (questions.every((question) => question.sql !== sql)) {
+    draft = { title: "Your query", sql }
+    $("question").textContent = draft.title
+  }
   wrongAt = null
   paintEditor()
   clearTimeout(typingTimer)

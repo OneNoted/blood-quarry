@@ -1,7 +1,7 @@
 const TOKEN = /(--[^\n]*)|('(?:[^']|'')*'?)|("(?:[^"]|"")*"?)|((?:\d[\d.]*|\.\d+)(?:[eE][+-]?\d+)?)|([A-Za-z_]\w*)|(\s+)|([\s\S])/g
 const KINDS = ["comment", "text", "name", "number", "word", "space", "sign"]
 const KEYWORDS = new Set(
-  `add all alter and as asc avg begin between btree by case check coalesce column commit count create cross default
+  `add all alter and as asc avg begin between btree by case cast check coalesce column commit count create cross default
   delete dense_rank desc describe distinct drop else end except exists explain filter first from full group having if
   in index inner insert intersect into is join key lag last lead left like limit max min not null nullif nulls offset
   on or order outer over partition primary rank references release rename right rollback round row_number savepoint

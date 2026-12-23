@@ -149,7 +149,7 @@ pre .wrong { text-decoration: underline wavy 2px var(--rosso); text-underline-of
 #busy button { margin-left: 8px; }
 #busy:not([hidden]) + #save { display: none; }
 #rows { flex: 1; min-height: 0; overflow: auto; outline-offset: -3px; }
-#rows.stale > * { opacity: .38; }
+#rows.stale > *, .face:has(.stale) #took { opacity: .38; }
 .result { padding: 0 32px 24px 24px; }
 .above { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-weight: 700; }
 table { border-collapse: separate; border-spacing: 0; font-variant-numeric: lining-nums tabular-nums; }

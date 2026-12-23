@@ -55,7 +55,7 @@ function cell(value, typed) {
   if (value === null) return ""
   if (isNumber(value)) return textOf(value)
   const ambiguous = typed && (value === "" || /^-?[\d.]+$/.test(value))
-  return ambiguous || /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+  return ambiguous || /[",;\t\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
 }
 
 onmessage = async ({ data: { id, job, value } }) => {
