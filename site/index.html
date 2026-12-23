@@ -228,7 +228,8 @@
       <pre class="commands">git clone https://github.com/OneNoted/blood-quarry
 cd blood-quarry
 blood pkg update
-blood build -o quarry</pre>
+mkdir -p build
+blood build -o build/quarry</pre>
       <p>The <a href="https://github.com/OneNoted/blood-quarry/blob/main/README.md">README</a> has a first session, and there are guides to <a href="https://github.com/OneNoted/blood-quarry/blob/main/docs/sql.md">the SQL</a>, <a href="https://github.com/OneNoted/blood-quarry/blob/main/docs/databases.md">database files</a> and <a href="https://github.com/OneNoted/blood-quarry/blob/main/docs/embedding.md">using it in your own program or page</a>.</p>
     </div>
     <pre class="session" tabindex="0" role="region" aria-label="Terminal session">
@@ -248,7 +249,7 @@ blood build -o quarry</pre>
   <div>
     <h2>What it does not do</h2>
     <ul>
-      <li>No subqueries (WITH does the same job), no date functions, no <code>||</code> and no <code>cast</code>.</li>
+      <li>No subqueries, though WITH covers many of their uses. No date functions, no <code>||</code> and no <code>cast</code>.</li>
       <li>A join compares one column with one column.</li>
       <li>Window functions rank rows and look at neighbours. There are no running sums.</li>
       <li>Everything is held in memory, and a change writes the whole database file again.</li>
