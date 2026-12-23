@@ -1,152 +1,119 @@
 # Quarry
 
-Query CSV files with a small relational database written in Blood.
+[![CI](https://github.com/OneNoted/blood-quarry/actions/workflows/ci.yml/badge.svg)](https://github.com/OneNoted/blood-quarry/actions/workflows/ci.yml)
 
-## Build
+Quarry runs SQL on CSV files, in your browser or in a terminal, and can keep tables in one small database file.
 
-Install [Blood](https://github.com/anomalyco/blood) and put it on your PATH. [mise](https://mise.jdx.dev/) runs the tasks below.
+[**Try it on your own files**](https://onenoted.github.io/blood-quarry/) · [Guides](docs) · [Downloads](https://github.com/OneNoted/blood-quarry/releases/latest)
+
+[![Quarry in the browser: three CSV files on the left, a SQL query that joins two of them in the middle, and its eleven rows on the right](docs/quarry.webp)](https://onenoted.github.io/blood-quarry/)
+
+## What you can do with it
+
+- **Query files without a server.** [Open the page](https://onenoted.github.io/blood-quarry/), drop in a CSV file and type. The rows follow as you write, and your files are not uploaded.
+- **Join them.** Each file is a table: `quarry 'select ... from orders o join stones s on o.stone = s.name' orders.csv stones.csv`. There are groups, `with`, window functions and `union` too. See [the SQL](docs/sql.md).
+- **Add up money.** Decimals are exact: `quarry 'select 0.1 + 0.2 as sum'` prints 0.3, and 19.90 keeps its zero.
+- **Read other people's exports.** Commas, semicolons or tabs separate the cells, and with semicolons `12,50` is a number. See [Files in, rows out](docs/files.md).
+- **Keep the tables.** `quarry import yard.qdb orders orders.csv` puts them in a database file with keys, checks, indexes and transactions. See [Tables in a file](docs/databases.md).
+- **Build it in.** The engine is a WebAssembly file for [your own page](docs/embedding.md) and a Blood package.
+
+## Install
+
+**In the browser:** open <https://onenoted.github.io/blood-quarry/>.
+
+**As a program:** download it from the [latest release](https://github.com/OneNoted/blood-quarry/releases/latest) for Linux (`quarry-linux-x86_64.tar.gz`, `quarry-linux-arm64.tar.gz`) or macOS (`quarry-macos-arm64.tar.gz`), and unpack it. It is a single file.
+
+**From source:** install [Blood](https://blood-lang.org), which needs Clang 16 or newer.
 
 ```sh
-mise run build
-build/quarry --help
-mise run test
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+git clone https://github.com/OneNoted/blood-quarry
+cd blood-quarry
+blood pkg update
+mkdir -p build
+blood build -o build/quarry
 ```
 
-Run `build/quarry normalize examples/orders.csv` to validate quoting and convert record separators to LF. Errors name the line.
+## A first session
 
-## Query files
+The [example files](examples/yard) belong to a made-up stone yard.
 
 ```sh
-build/quarry 'select product, sum(price * units) as total
-  from sales
-  group by product
-  order by total desc' examples/sales.csv
+export PATH="$PWD/build:$PATH"
+cd examples/yard
 ```
 
-```csv
-product,total
-Mug,36
-Coffee,25.80
-Tea,16.40
+Which stones sell the most, and for how much?
+
 ```
-
-A file is the table with its name. Other table names take the remaining files in order. Quote unusual names with double quotes. Column matching ignores ASCII case. A table needs a header with distinct nonempty names and a consistent field count.
-
-An empty unquoted field is NULL. Whole numbers that fit 64 bits and decimals such as `19.90` are numbers. Everything that would not print the same again stays text: leading zeros, `1e-05`, `1,234.50`, more than 28 digits, and every quoted field. To store an empty string, use `""`. `quarry profile FILE` counts how the values were read.
+$ quarry 'select s.name, sum(o.area) as sold, sum(o.area * s.price) as revenue
+    from orders o join stones s on o.stone = s.name
+    group by s.name order by revenue desc limit 3' orders.csv stones.csv
+name          sold   revenue
+────────────  ────  ────────
+Giallo Siena   402  59496.00
+Carrara        584  52268.00
+Blue Pearl     358  48294.20
+```
 
 A mistake is shown in its place:
 
-```sh
-build/quarry 'select product, sum(prise) from sales group by product' examples/sales.csv
+```
+$ quarry 'select stone, sum(aera) from orders group by stone' orders.csv
+quarry: line 1: no such column: aera
+  select stone, sum(aera) from orders group by stone
+                    ^
+  the columns are id, month, buyer, stone, area
 ```
 
-```text
-quarry: line 1: no such column: prise
-  select product, sum(prise) from sales group by product
-                      ^
-  the columns are product, region, price, units
+On a terminal you get a table, in a pipe CSV, and with `-f` JSON:
+
+```
+$ cat orders.csv | quarry -f jsonl 'select id, stone from t where area is null' -
+{"id":1084,"stone":"Pietra Serena"}
+{"id":1092,"stone":"Bianco Sardo"}
+{"id":1104,"stone":"Blue Pearl"}
 ```
 
-## Numbers
+Longer queries live in files. [best_buyers.sql](examples/yard/best_buyers.sql) ranks the buyers for each kind of stone:
 
-Decimals are exact and have up to 28 digits. They keep the places they are written with, so 0.1 + 0.2 is 0.3 and 19.90 + 5.10 is 25.00. Whole and decimal numbers compare by value: 1, 1.0 and 1.00 are equal, in conditions, groups, joins and indexes.
-
-- Two whole numbers divide to a whole number: 5 / 2 is 2. With a decimal on either side the result is a decimal: 5 / 2.0 is 2.5. In a column that has decimals, whole numbers count as decimals too.
-- A division that never ends keeps 16 digits. AVG always gives a decimal. ROUND(x, places) rounds halves away from zero and shows that many places.
-- Whole numbers and decimals fail on overflow instead of losing digits before the point.
-
-## Find regions without a manager
-
-`o` and `r` below match no file name, so they take the files in order. A left join keeps every order and fills missing region data with NULL.
-
-```sh
-build/quarry 'select o.id, o.region
-  from o left join r on o.region = r.region
-  where r.manager is null' examples/orders.csv examples/regions.csv
+```
+$ quarry "$(cat best_buyers.sql)" orders.csv stones.csv
+kind       buyer                     total
+─────────  ─────────────────────  ────────
+marble     Villa Ortensia         31206.00
+larvikite  Hill, Moor and Co      18346.40
+granite    Library on the Square  15384.40
+slate      Hill, Moor and Co       8474.40
+limestone  Hill, Moor and Co       7707.00
+sandstone  Bathhouse Lund          4258.80
 ```
 
-```csv
-id,region
-4,"South, coastal"
-```
+## How it works
 
-## Rank managers by units sold
+| Folder | What is in it |
+|---|---|
+| [quarry](quarry) | The engine: `sql` parses, `query` plans and runs, `table` holds rows and indexes, `store` and `format` read and write bytes |
+| [cli](cli) | The program. Its commands are types, so `cli` writes the parser and the help |
+| [wasm](wasm) | One exported function for the browser, and 40 lines of JavaScript that call it |
+| [site](site) | The page |
 
-```sh
-build/quarry 'select r.manager, count(*) as orders, sum(o.units) as units
-  from o join r on o.region = r.region
-  group by r.manager
-  having sum(o.units) > 0
-  order by units desc, manager
-  limit 10' examples/orders.csv examples/regions.csv
-```
+If you came to read [Blood](https://blood-lang.org), start with [bind.blood](quarry/query/bind.blood). The parser makes an `Expr`, which holds names. Binding turns it into a `Scalar`, which holds column numbers, and only a `Scalar` can be calculated, so a wrong name never gets as far as a row. The manifest of the engine lists no capabilities, and the compiler refuses any code in it that would open a file. The program keeps that part to itself, and its tests use files in memory.
 
-```csv
-manager,orders,units
-Mia,2,10
-Sam,1,8
-```
+`mise run test` runs the tests. `mise run oracle` needs Python and compares 1,698 statements with SQLite, 1,500 of them random. `mise run site` builds the page into `build/site`.
 
-## Query rules
+## Limits
 
-- SELECT accepts DISTINCT, stars, qualified stars, expressions and aliases, and works without FROM. Unnamed computed results use expr1, expr2 and so on. Use distinct aliases if feeding output back into Quarry.
-- JOIN, INNER JOIN and LEFT JOIN accept one equality between columns from opposite sides. Use qualified names for ambiguous columns. Nulls never match. A repeated key produces a row for every matching pair.
-- WHERE and HAVING use three-valued AND, OR, NOT and comparisons. A nonzero number is true. NULL and zero fail a filter. Test missing values with IS NULL or IS NOT NULL.
-- Division and remainder by zero return NULL. Text in arithmetic is an error. Text functions and LIKE read a number as it is printed. Strings use single quotes with doubled apostrophes.
-- Expressions include CASE, BETWEEN, IN, LIKE, COALESCE, NULLIF, ABS, ROUND, LOWER, UPPER, TRIM and LENGTH.
-- GROUP BY takes columns, expressions, aliases and positions. COUNT(*) counts rows. COUNT(expression), SUM, AVG, MIN and MAX skip nulls. Every selected column outside an aggregate must be grouped.
-- ORDER BY takes the same, also for columns that are not selected. After DISTINCT and UNION it takes selected columns only. Ascending order puts nulls first, then numbers, then text. Descending order reverses this. Ties keep input order.
-- An alias also works in WHERE, GROUP BY, HAVING and ORDER BY. A column of the same name goes first, except where ORDER BY names it alone.
+- No subqueries, `||`, `cast` or date functions. A join compares one column with one column.
+- Window functions rank rows and look at neighbours. There are no running sums.
+- Prices such as `$5` and `1,234.50` are read as text, and there is nothing yet to convert them.
+- Everything is held in memory, and every change writes the whole database file.
+- Blood is pre-alpha, and Quarry is as young. Keep a copy of data you care about.
 
-## Store tables
+## More
 
-```sh
-build/quarry db stock.qdb < examples/warehouse.sql
-build/quarry db stock.qdb "select * from stock"
-build/quarry "create table t(n integer); insert into t values(3); select * from t"
-```
-
-Columns can be declared `integer`, `decimal`, `text` or `any`. Start with a fresh path for the warehouse example. Read the [0.2.0 release notes](docs/releases/v0.2.0.md) for transaction boundaries and schema constraints.
-
-## Import and inspect CSV data
-
-```sh
-build/quarry import sales.qdb orders examples/orders.csv
-build/quarry db sales.qdb "create index by_region on orders(region); show indexes"
-build/quarry db sales.qdb "explain select id from orders where region='West'"
-```
-
-Use a fresh path. Imports append to existing tables. The [0.3.0 release notes](docs/releases/v0.3.0.md) cover index selection, snapshot compatibility and saved report tables.
-
-## Rank regional totals
-
-```sh
-build/quarry import board.qdb orders examples/orders.csv
-build/quarry db board.qdb < examples/leaderboard.sql
-```
-
-The [leaderboard](examples/leaderboard.sql) compares regional totals with LAG and DENSE_RANK. See the [0.4.0 release notes](docs/releases/v0.4.0.md) for partitions, WITH queries and set operators.
-
-## Storage and recovery
-
-Files from before decimals open as they are, and texts such as `'1.5'` in them stay text. The first change saves the file in the new format, which older versions of Quarry refuse to open.
-
-`db PATH SQL` takes no lock when the SQL only reads. `integrity PATH` validates the entire database. Keep the empty `.lock` file beside the database. See [0.5.0 storage and upgrade notes](docs/releases/v0.5.0.md) before writing an older snapshot.
-
-## Inspect query execution
-
-Use `EXPLAIN ANALYZE SELECT ...` to see actual row visits. Primary keys and secondary indexes declared with `USING BTREE` support ordered ranges. The [0.6.0 release notes](docs/releases/v0.6.0.md) explain the counters and in-memory indexing costs.
-
-## Enforce relationships and migrate tables
-
-[Dispatch](examples/dispatch.sql) demonstrates foreign keys, defaults, checks and a transactional schema change. Read the [0.7.0 release notes](docs/releases/v0.7.0.md) for reference timing and ALTER TABLE restrictions.
-
-## Embed or pipe data
-
-Use the [Blood API](docs/embedding.md) to bind typed parameters and run prepared queries. The [0.8.0 notes](docs/releases/v0.8.0.md) cover standard input and JSON output.
-
-## Scope
-
-CSV mode holds inputs, joins and sorted results in memory. Start with small extracts, especially if both sides of a join contain repeated keys. Errors go to stderr with exit status 1 for I/O and 2 for invalid data or queries.
-
-`mise run oracle` compares the CLI with Python's SQLite on the shared SQL subset, among it 1,500 random queries over decimals. The generated inputs include missing cells, multiline fields, Unicode, duplicate keys and mixed signs.
+- [Changelog](CHANGELOG.md)
+- [Folio](https://github.com/OneNoted/blood-folio) calculates linked spreadsheets, for when a formula says it better than a query.
+- [Lantern](https://github.com/OneNoted/blood-lantern) searches folders of text, for data that has no columns.
+- [All projects of this collection](https://github.com/OneNoted/blood-transfusions-boogaloo)

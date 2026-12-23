@@ -1,5 +1,6 @@
 Package {
     name: "quarry.cli"
+    version: "0.9.0"
     src: "cli"
     entry: "quarry.cli.main"
     caps: [.Env, .Fs, .Stdio]
