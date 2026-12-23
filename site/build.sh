@@ -52,7 +52,7 @@ show() {
 } | escape > session
 cd "$root"
 
-set -- -e "s/{{size}}/$(($(wc -c < "$out/quarry.wasm") / 1000))/"
+set -- -e "s/{{size}}/$((($(wc -c < "$out/quarry.wasm") + 5000) / 10000 * 10))/"
 for part in "$parts"/*; do
     name=$(basename "$part")
     set -- "$@" -e "/^{{$name}}\$/{" -e "r $part" -e d -e "}"

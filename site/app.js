@@ -149,7 +149,7 @@ async function download(index) {
 function listTable({ name, tone, rows, columns }) {
   const items = columns.map((column) => make("div", "", make("dt", "", column.name), make("dd", column.sample === "" ? "null" : "", column.sample || "empty")))
   const node = make("details", tone, make("summary", "", make("strong", "", name), make("span", "", rows.toLocaleString("en"), make("i", "", rows === 1 ? " row" : " rows"))), make("dl", "", ...items))
-  node.open = matchMedia("(min-width: 900px)").matches
+  node.open = matchMedia("(min-width: 1040px)").matches
   return node
 }
 
@@ -238,7 +238,7 @@ addEventListener("drop", (event) => {
   take([...event.dataTransfer.files])
 })
 
-if (!matchMedia("(min-width: 900px)").matches) for (const node of samples) node.open = false
+if (!matchMedia("(min-width: 1040px)").matches) for (const node of samples) node.open = false
 await useSamples()
 for (const node of document.querySelectorAll("[data-question] pre")) paint(node, node.textContent.trimEnd())
 paintEditor()

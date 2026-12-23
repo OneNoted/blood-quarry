@@ -203,7 +203,7 @@ footer { grid-column: 1 / -1; max-width: 56em; padding-top: 22px; border-top: 3p
 
 @media (hover: none) and (pointer: coarse) { .opener p { display: none; } }
 
-@media (max-width: 1100px) and (min-width: 900px) {
+@media (max-width: 1160px) and (min-width: 1040px) {
   .pit { grid-template-columns: 236px minmax(0, 1fr) minmax(0, 1fr); }
   .files { padding: 26px 12px 16px 20px; }
   .brand, .lede { padding-left: 20px; }
@@ -211,10 +211,11 @@ footer { grid-column: 1 / -1; max-width: 56em; padding-top: 22px; border-top: 3p
   .ask, #problem { padding-inline: 18px; }
   .result { padding-inline: 16px 20px; }
   .sum { padding-inline: 16px 20px; }
+  .result th, .result td { padding-right: 16px; }
   .editor > * { font-size: .9375rem; }
 }
 
-@media (max-width: 899px) {
+@media (max-width: 1039px) {
   .pit { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: none; height: auto; max-height: none; }
   .brand { grid-area: auto; padding: 14px 0 0 16px; font-size: 1.3125rem; line-height: 30px; }
   .brand img { width: 30px; height: 30px; }
@@ -229,10 +230,10 @@ footer { grid-column: 1 / -1; max-width: 56em; padding-top: 22px; border-top: 3p
   .button { padding: 10px 16px 11px; }
   .files { padding: 26px 16px 14px; }
   #tables { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
-  details { flex: 1 1 0; margin: 0; }
+  details { flex: 1 1 auto; margin: 0; }
   summary i { display: none; }
   details[open] { flex-basis: 100%; }
-  summary { gap: 8px; }
+  summary { gap: 8px; padding-inline: 8px; }
   #reset { margin-top: 12px; }
   .ask { min-height: 0; padding: 6px 16px 12px; }
   .ask h2 { font-size: 1.1875rem; }
@@ -243,11 +244,16 @@ footer { grid-column: 1 / -1; max-width: 56em; padding-top: 22px; border-top: 3p
   .sum { min-height: 42px; padding-inline: 16px; }
   #rows { max-height: 75svh; }
   .result { padding: 0 16px 20px; }
-  .result th, .result td { padding: 7px 18px 7px 0; }
+  .result { font-size: 1rem; }
+  .result th, .result td { padding: 7px 14px 7px 0; }
   .questions, .reading, .terminal, .ground { padding: 48px 16px 56px; }
   h2 { font-size: 1.75rem; }
   .list { gap: 40px; margin-top: 30px; }
   .reading, .how, .ground { grid-template-columns: minmax(0, 1fr); }
   .session { padding: 16px; }
   .session, .commands, article pre { font-size: .8125rem; }
+}
+
+@media (max-width: 380px) {
+  .pit nav { gap: 12px; padding-top: 19px; font-size: .875rem; }
 }

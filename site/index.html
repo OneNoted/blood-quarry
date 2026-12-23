@@ -67,6 +67,7 @@
   <div class="lede">
     <h1>Run SQL on your CSV files</h1>
     <p>Join them, group them and add them up while you type. Your files stay in this tab. Nothing is uploaded.</p>
+    <noscript><p>Turn on JavaScript to change the query. Below is one query with its answer.</p></noscript>
   </div>
 
   <div class="opener js">
@@ -200,7 +201,7 @@
     <h2>How it reads your file</h2>
     <p>The first line names the columns. Commas, semicolons or tabs separate the cells, and Quarry finds out which. A cell becomes a number only if it would print the same again, so a postcode keeps its zeros.</p>
     <p>Decimals are exact. <code>0.1 + 0.2</code> is <code>0.3</code> here, and a column of prices adds up to the cent, with up to 28 digits.</p>
-    <p>The query engine is one WebAssembly file of {{size}} KB. It has no way to reach the network, and the rules of this page forbid requests to any other address. Files up to 64 MB open here.</p>
+    <p>The query engine is one WebAssembly file of about {{size}} KB. It has no way to reach the network, and the rules of this page forbid requests to any other address. Files up to 64 MB open here.</p>
   </div>
   <table>
     <thead><tr><th scope="col">In the file</th><th scope="col">In the query</th></tr></thead>
