@@ -45,6 +45,17 @@ PAIR_QUERIES = [
     "select n from labels union select n from items order by n",
 ]
 
+TEXT_QUERIES = [f"select '[' || substr('Åbc d', {start}, {length}) || ']' as x" for start in range(-7, 8) for length in range(-3, 4)]
+TEXT_QUERIES += [f"select '[' || substr('Åbc d', {start}) || ']' as x" for start in range(-7, 8)]
+TEXT_QUERIES += [
+    f"select '[' || replace({text}, {old}, {new}) || ']' as x"
+    for text in ["'1,234,567'", "'aaa'", "''", "null", "1212"]
+    for old in ["','", "'aa'", "''", "12", "null"]
+    for new in ["''", "'x'", "0"]
+]
+TEXT_QUERIES += [f"select cast({value} as integer) as x" for value in ["'12'", "' -7 '", "2.9", "-2.9", "null", "'3.7'"]]
+TEXT_QUERIES += ["select 'a' || 1 || 'b' as x", "select length(-1 || 2) * 3 as x", "select 'x' || 1 = 'x1' as x", "select 'a' || null as x"]
+
 REFUSED = [
     "insert into tickets(id,owner) values(20,99)",
     "delete from teams where id=2",
@@ -149,6 +160,8 @@ class Queries:
         return rng.choice([
             f"({a} + {b})", f"({a} - {b})", f"({a} * {b})", f"({a} / {rng.choice(['2', '4.0', '-8', '0', '0.0', '0.5'])})",
             f"(- {a})", f"abs({a})", f"round({a})", f"coalesce({a}, {b})", f"nullif({a}, {b})", f"length(name)",
+            f"cast({a} as integer)", f"length(substr(name, {rng.randint(-3, 3)}, {rng.randint(0, 2)}))",
+            f"cast(units || {rng.choice(['0', '5'])} as integer)", "length(replace(name, 'a', units))",
             f"case when {self.condition(0)} then {a} else {b} end", f"case units when 1 then {a} when {b} then 0.5 end",
         ])
 
@@ -278,6 +291,7 @@ def main():
     with tempfile.TemporaryDirectory() as name:
         root = Path(name)
         count = check_files(root, rng) + check_ranges(root, rng) + check_scripts(root)
+        count += compare(sqlite3.connect(":memory:"), TEXT_QUERIES, answer)
         count += check_decimals(root, rng) + check_money(root, rng)
     print(f"Quarry and SQLite {sqlite3.sqlite_version} agree on {count} statements")
 
