@@ -1,6 +1,7 @@
 namespace quarry
 
-priv const MAX_DEPTH: u64 = 200
+priv const MAX_DEPTH: u64 = 100
+priv const MAX_HEIGHT: u64 = 200
 priv const NOT_RANK: u64 = 3
 priv const TEST_RANK: u64 = 4
 priv const TIGHTEST_RANK: u64 = 9
@@ -28,7 +29,7 @@ fn Parser.expression(mut p: Parser) -> Expr fails { Error } { p.nested(0)? }
 
 fn Parser.nested(mut p: Parser, depth: u64) -> Expr fails { Error } {
     let e = p.operators(1, depth)?
-    if e.fits(MAX_DEPTH) { e } else { fail .Invalid("the expression is nested too deeply") }
+    if e.fits(MAX_HEIGHT) { e } else { fail .Invalid("the expression is nested too deeply") }
 }
 
 fn Expr.fits(e: Expr, room: u64) -> bool {

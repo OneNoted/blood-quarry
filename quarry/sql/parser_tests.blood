@@ -131,6 +131,8 @@ test "nesting is bounded in every direction" {
     assert refusal_to_parse("select ${open}1") == "the expression is nested too deeply"
     let minus = "- ".repeat(300)
     assert refusal_to_parse("select ${minus}n from t") == "the expression is nested too deeply"
+    let calls = "abs(".repeat(120)
+    assert refusal_to_parse("select ${calls}n") == "the expression is nested too deeply"
     assert refusal_to_parse("select n${"+1".repeat(150)} from t") == "accepted"
 }
 
