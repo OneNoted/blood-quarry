@@ -277,14 +277,11 @@ test "a folder in the place of a file is named" {
         let dir = std.test.TempDir.with_prefix("quarry")?
         defer std.test.TempDir.close_quiet(move dir)
         let path = dir.path().clone()
-        let named = try {
-            let _ = read_text(path)?
-            false
-        } catch {
-            std.sys.IoError { kind, path: at } => kind is .IsDir && at == path,
-            _ => false,
+        let message = try { read_text(path)? } catch {
+            std.sys.IoError { kind, path: at } => "$at: ${describe_io(kind)}",
+            _ => ?,
         }
-        assert named
+        assert message == "$path: this is a directory"
     }
 }
 
