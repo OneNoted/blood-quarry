@@ -26,7 +26,7 @@ pub fn answer(request: [u8]) -> str {
     } catch {
         std.json.Bad { at, .. } => refuse("the request is not valid JSON at byte $at", .None),
         quarry.Error.Syntax { expected, at } => refuse("expected $expected", .Some(at)),
-        error => refuse(error.message(), .None),
+        error => refuse(error.message(), error.at()),
     }
     std.json.encode(reply)
 }

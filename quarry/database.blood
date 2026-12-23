@@ -51,7 +51,8 @@ pub fn Database.import_csv(mut db: Database, table: str, text: str) -> u64 fails
 pub fn Database.append(mut db: Database, table: str, rows: ResultSet) -> u64 fails { Error } {
     let at = db.locate(table)?
     let grown = db.clone()
-    let targets = grown.tables[at].targets(rows.columns)?
+    let names: Vec<Name> = [Name.plain(name) for name in rows.columns]
+    let targets = grown.tables[at].targets(names)?
     grown.tables[at].insert(targets, rows.rows.clone())?
     grown.check_references()?
     db = grown
@@ -77,7 +78,7 @@ fn Database.check_references(db: Database) fails { Error } {
             let column = table.columns[i]
             let .Some(link) = column.parent else { continue }
             let parent = db.tables[db.locate(link.table)?]
-            let slot = parent.column(link.column)?
+            let slot = parent.column(Name.plain(link.column))?
             let key = parent.columns[slot]
             let index = parent.index_on(slot)
             if key.key is .None || index is .None {

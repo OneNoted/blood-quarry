@@ -15,11 +15,11 @@ enum Statement {
     Describe { table: str }
     CreateTable { name: str, columns: Vec<Column> }
     CreateTableAs { name: str, query: Query }
-    CreateIndex { name: str, table: str, column: str, method: Method }
+    CreateIndex { name: str, table: str, column: Name, method: Method }
     DropTable { name: str }
     DropIndex { name: str }
     Alter { table: str, change: Change }
-    Insert { table: str, columns: Option<Vec<str>>, source: Source }
+    Insert { table: str, columns: Option<Vec<Name>>, source: Source }
     Update { table: str, changes: Vec<Assignment>, filter: Option<Expr> }
     Delete { table: str, filter: Option<Expr> }
     Begin
@@ -32,16 +32,16 @@ enum Statement {
 
 enum Change {
     Add(Column)
-    Drop(str)
-    Rename { from: str, to: str }
+    Drop(Name)
+    Rename { from: Name, to: str }
     RenameTable(str)
-    SetDefault { column: str, value: Option<Value> }
-    SetRequired { column: str, required: bool }
+    SetDefault { column: Name, value: Option<Value> }
+    SetRequired { column: Name, required: bool }
 }
 
 enum Source { Values(Vec<Vec<Option<Expr>>>), Query(Query) }
 
-struct Assignment { column: str, value: Expr }
+struct Assignment { column: Name, value: Expr }
 
 struct Query { common: Vec<Common>, body: Compound }
 
@@ -76,7 +76,7 @@ struct From { table: str, label: str }
 
 struct Join { from: From, outer: bool, left: Name, right: Name }
 
-struct Name { table: Option<str>, column: str }
+struct Name { table: Option<str> = .None, column: str, at: Option<u64> = .None }
 
 struct OrderKey { by: Expr, descending: bool, nulls_first: bool }
 
@@ -143,6 +143,8 @@ fn Side.name(s: Side) -> str {
         .Lead => "lead",
     }
 }
+
+fn Name.plain(column: str) -> Name { Name { column: column.clone() } }
 
 fn Name.text(n: Name) -> str {
     if n.table is .Some(table) { "$table.${n.column}" } else { n.column.clone() }

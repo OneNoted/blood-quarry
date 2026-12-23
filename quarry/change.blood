@@ -26,7 +26,7 @@ fn Database.reader(db: Database, parameters: [Value]) -> Reader from { db, param
     Reader { tables: db.tables, parameters }
 }
 
-priv fn Database.insert(mut db: Database, table: str, columns: Option<Vec<str>>, source: Source, parameters: [Value]) fails { Error } {
+priv fn Database.insert(mut db: Database, table: str, columns: Option<Vec<Name>>, source: Source, parameters: [Value]) fails { Error } {
     let at = db.locate(table)?
     let targets: Vec<u64> = if columns is .Some(names) {
         db.tables[at].targets(names)?
@@ -64,7 +64,7 @@ priv fn Database.update(mut db: Database, table: str, changes: [Assignment], con
     let at = db.locate(table)?
     let fields = db.tables[at].fields(db.tables[at].name)
     let scope = Scope { fields, parameters, items: [] }
-    let names: Vec<str> = [c.column.clone() for c in changes]
+    let names: Vec<Name> = [c.column.clone() for c in changes]
     let targets = db.tables[at].targets(names)?
     let values: Vec<Scalar> = [scope.bind_row(c.value, "SET")? for c in changes]
     let filter = scope.bind_optional_row(condition, "WHERE")?
@@ -88,7 +88,7 @@ priv fn Database.delete(mut db: Database, table: str, condition: Option<Expr>, p
     db.tables[at].reindex()?
 }
 
-fn Database.create_index(mut db: Database, name: str, table: str, column: str, method: Method) fails { Error } {
+fn Database.create_index(mut db: Database, name: str, table: str, column: Name, method: Method) fails { Error } {
     if name.is_empty() { fail .Invalid("an index needs a name") }
     if db.index_position(name) is .Some(_) { fail .Taken { kind: .Index, name: name.clone() } }
     let at = db.locate(table)?
@@ -129,7 +129,7 @@ priv fn Database.alter(mut db: Database, table: str, change: Change) fails { Err
             if (db.tables[at].find(to) ?? slot) != slot { fail .Taken { kind: .Column, name: to.clone() } }
             db.tables[at].columns[slot].name = to.clone()
             let source = db.tables[at].name.clone()
-            db.rename_links(source, .Some(from.clone()), to)
+            db.rename_links(source, .Some(from.column.clone()), to)
             db.tables[at].check_and_index(0)?
         }
         .Add(column) => {
@@ -153,10 +153,10 @@ priv fn Database.alter(mut db: Database, table: str, change: Change) fails { Err
     }
 }
 
-priv fn Table.drop_column(mut t: Table, name: str) fails { Error } {
+priv fn Table.drop_column(mut t: Table, name: Name) fails { Error } {
     let slot = t.column(name)?
     if t.columns.len() == 1 { fail .Invalid("a table keeps at least one column") }
-    if t.index_on(slot) is .Some(_) { fail .Invalid("$name has an index: drop that first") }
+    if t.index_on(slot) is .Some(_) { fail .Invalid("${name.column} has an index: drop that first") }
     let _ = t.columns.try_remove(slot)
     for row in mut t.rows { let _ = row.try_remove(slot) }
     t.check_and_index(0)?

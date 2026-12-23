@@ -15,5 +15,6 @@ test "decimals pass through unchanged" {
 test "mistakes come back with their place" {
     assert answer("{\"sql\":\"select , from t\",\"tables\":[]}") == "{\"results\":[],\"error\":{\"message\":\"expected an expression\",\"at\":7}}"
     assert answer("{\"sql\":\"select 1 from t\",\"tables\":[]}") == "{\"results\":[],\"error\":{\"message\":\"no such table: t\",\"at\":null}}"
+    assert answer("{\"sql\":\"select b from t\",\"tables\":[{\"name\":\"t\",\"csv\":\"a\"}]}") == "{\"results\":[],\"error\":{\"message\":\"no such column: b; the columns are a\",\"at\":7}}"
     assert answer("{\"sql\":1}").contains("the request is not valid JSON at byte 7")
 }

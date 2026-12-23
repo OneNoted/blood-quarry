@@ -75,7 +75,11 @@ test "a mistake in the SQL is shown in its place" {
         let result = quarry(["select , from t", "orders.csv"])?
         assert result.code == 2 && result.out == ""
         assert result.err == "quarry: line 1: expected an expression\n  select , from t\n         ^\n"
-        assert quarry(["select x from t", "orders.csv"])?.err == "quarry: no such column: x\n"
+        assert quarry(["select x from t", "orders.csv"])?.err == "quarry: line 1: no such column: x\n  select x from t\n         ^\n  the columns are id, region, units\n"
+        assert quarry(["import", "x.qdb", "t", "orders.csv"])?.code == 0
+        for sql in ["select x from t", "update t set x = 1"] {
+            assert quarry(["db", "x.qdb", sql.clone()])?.err.contains("^\n  the columns are id, region, units\n")
+        }
     }
 }
 

@@ -5,7 +5,8 @@ pub enum Error {
     Invalid { rule: str }
     Missing { kind: Kind, name: str }
     Taken { kind: Kind, name: str }
-    Ambiguous { column: str }
+    NoColumn { name: str, known: Vec<str>, at: Option<u64> }
+    Ambiguous { column: str, at: Option<u64> }
     NotNumber { found: Value }
     Overflow { kind: Type }
     Parameters { needed: u64, given: u64 }
@@ -37,6 +38,13 @@ fn Kind.name(k: Kind) -> str {
     }
 }
 
+priv const MAX_LISTED: u64 = 40
+
+priv fn list_names(names: [str]) -> str {
+    if names.len() <= MAX_LISTED { return std.text.join(names.to_vec(), ", ") }
+    "${std.text.join(names[..MAX_LISTED].to_vec(), ", ")} and ${names.len() - MAX_LISTED} more"
+}
+
 priv fn Value.describe(v: Value) -> str {
     match v {
         .Text(text) if text.len() > 40 => "text '${text[..text.floor_char_boundary(40)]}...'",
@@ -51,7 +59,9 @@ pub fn Error.message(e: Error) -> str {
         .Invalid(rule) => rule.clone(),
         .Missing { kind, name } => "no such ${kind.name()}: $name",
         .Taken { kind, name } => "${kind.name()} already exists: $name",
-        .Ambiguous(column) => "ambiguous column: $column",
+        .NoColumn { name, known, .. } if known.is_empty() => "no such column: $name",
+        .NoColumn { name, known, .. } => "no such column: $name; the columns are ${list_names(known)}",
+        .Ambiguous { column, .. } => "ambiguous column: $column",
         .NotNumber(found) => "expected a number, found ${found.describe()}",
         .Overflow(kind) => "${kind.name()} overflow",
         .Parameters { needed, given } => "the SQL has $needed places for a value and got $given",
@@ -68,14 +78,30 @@ pub fn Error.message(e: Error) -> str {
     }
 }
 
+pub fn Error.at(e: Error) -> Option<u64> {
+    match e {
+        .Syntax { at, .. } => .Some(at),
+        .NoColumn { at, .. } | .Ambiguous { at, .. } => at,
+        _ => .None,
+    }
+}
+
 pub fn Error.explain(e: Error, sql: str) -> str {
-    let .Syntax { expected, at } = e else { return e.message() }
+    let .Some(at) = e.at() else { return e.message() }
+    match e {
+        .Syntax { expected, .. } => point_at(sql, at, "expected $expected"),
+        .NoColumn { name, known, .. } if !known.is_empty() => "${point_at(sql, at, "no such column: $name")}\n  the columns are ${list_names(known)}",
+        _ => point_at(sql, at, e.message()),
+    }
+}
+
+priv fn point_at(sql: str, at: u64, problem: str) -> str {
     let before: view str = sql[..at]
     let start = if (try before.rfind("\n")).ok() is .Some(newline) { newline + 1 } else { 0 }
     let end = sql.find_from("\n", at) ?? sql.len()
     let line = before.count("\n") + 1
     let indent = " ".repeat(char_count(sql[start..at]))
-    "line $line: expected $expected\n  ${sql[start..end]}\n  $indent^"
+    "line $line: $problem\n  ${sql[start..end]}\n  $indent^"
 }
 
 priv fn describe_csv(error: csv.Error) -> str {

@@ -17,7 +17,7 @@ fn JoinPlan.bind(join: Join, left: [Field], right: Table) -> JoinPlan fails { Er
     JoinPlan { fields, probe, build, index: right.index_on(build), outer: join.outer }
 }
 
-priv fn need_field(fields: [Field], name: Name) -> u64 fails { Error } { find_field(fields, name)? ?? fail name.unknown() }
+priv fn need_field(fields: [Field], name: Name) -> u64 fails { Error } { find_field(fields, name)? ?? fail name.unknown(fields) }
 
 fn JoinPlan.run(p: JoinPlan, left: [Vec<Value>], right: Table) -> Vec<Vec<Value>> {
     if p.index is .Some(index) { return p.probe_with(right.indexes[index], left, right) }

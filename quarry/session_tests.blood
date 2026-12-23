@@ -14,7 +14,7 @@ test "a refused script changes nothing" {
         ("begin", "the script ends inside a transaction: COMMIT or ROLLBACK is missing"),
         ("commit", "COMMIT needs an open transaction"),
         ("rollback", "ROLLBACK needs an open transaction"),
-        ("select bad from t", "no such column: bad"),
+        ("select bad from t", "no such column: bad; the columns are a, b"),
     ] {
         let message = try {
             let _ = db.run("begin; delete from t; commit; ${bad.0}", [])?

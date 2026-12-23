@@ -16,13 +16,17 @@ priv fn find_field(fields: [Field], name: Name) -> Option<u64> fails { Error } {
     let found: Option<u64> = .None
     for i in 0..fields.len() {
         if !name.matches(fields[i]) { continue }
-        if found is .Some(_) { fail .Ambiguous(name.text()) }
+        if found is .Some(_) { fail .Ambiguous { column: name.text(), at: name.at } }
         found = .Some(i)
     }
     found
 }
 
-fn Name.unknown(n: Name) -> Error { .Missing { kind: .Column, name: n.text() } }
+fn Name.unknown(n: Name, fields: [Field]) -> Error {
+    let joined = fields.any { f => f.table != fields[0].table }
+    let known: Vec<str> = [if joined && !f.table.is_empty() { "${f.table}.${f.name}" } else { f.name.clone() } for f in fields]
+    .NoColumn { name: n.text(), known, at: n.at }
+}
 
 fn Scope.bind_row(s: Scope, e: Expr, place: str) -> Scalar fails { Error } {
     let calls = Calls {}
@@ -91,7 +95,7 @@ priv fn Scope.bind_name(s: Scope, name: Name, mut calls: Calls) -> Scalar fails 
             return s.without_aliases().bind(value, mut calls)?
         }
     }
-    fail name.unknown()
+    fail name.unknown(s.fields)
 }
 
 fn Scope.without_aliases(s: Scope) -> Scope from { s } { Scope { items: s.items[..0], ..s } }
@@ -135,7 +139,7 @@ fn bind_output_order(order: [OrderKey], fields: [Field], operator: SetOperator) 
         if key.output(fields)? is .Some(known) {
             keys.push(known)
         } else if key.by is .Column(name) {
-            fail name.unknown()
+            fail name.unknown(fields)
         } else {
             fail .Invalid("after ${operator.name()}, ORDER BY takes names and positions of columns only")
         }

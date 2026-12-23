@@ -9,16 +9,16 @@ test "a projection renames before the limit" {
 
 test "names are checked even without rows" {
     for bad in [
-        ("select missing from t", "no such column: missing"),
-        ("select x.id from t", "no such column: x.id"),
+        ("select missing from t", "no such column: missing; the columns are id"),
+        ("select x.id from t", "no such column: x.id; the columns are id"),
         ("select x.* from t", "no such table: x"),
         ("select id from x", "no such table: x"),
         ("select id from t order by 0", "ORDER BY 0 is not one of the 1 columns"),
         ("select id,id from t order by 3", "ORDER BY 3 is not one of the 2 columns"),
         ("select id,id from t order by id", "ambiguous column: id"),
-        ("select id from t order by b", "no such column: b"),
-        ("select id as x from t order by t.x", "no such column: t.x"),
-        ("select id as x from t union select id from t order by id", "no such column: id"),
+        ("select id from t order by b", "no such column: b; the columns are id"),
+        ("select id as x from t order by t.x", "no such column: t.x; the columns are id"),
+        ("select id as x from t union select id from t order by id", "no such column: id; the columns are x"),
         ("select id from t union select id from t order by id+1", "after UNION, ORDER BY takes names and positions of columns only"),
         ("select distinct id from t order by id+1", "with DISTINCT, ORDER BY takes selected columns only"),
         ("select *", "* needs a table: SELECT * FROM ..."),
@@ -68,7 +68,7 @@ test "an alias can be used in every clause and a column goes first" {
     assert answer_over(s, "select a % 2 as odd, sum(b) as total from t group by odd having total > 15")? == "odd,total\n0,20"
     assert answer_over(s, "select b as a from t where a = 1")? == "a\n10"
     assert refusal_over(s, "select sum(a) as total from t where total > 1") == "WHERE cannot contain an aggregate"
-    assert refusal_over(s, "select a as x, x + 1 from t") == "no such column: x"
+    assert refusal_over(s, "select a as x, x + 1 from t") == "no such column: x; the columns are a, b"
 }
 
 test "several sort keys are stable and come before the limit" {

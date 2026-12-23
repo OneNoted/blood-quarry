@@ -76,8 +76,13 @@ fn Parser.list<T>(mut p: Parser, item: (mut Parser) -> T fails E) -> Vec<T> fail
 }
 
 fn Parser.column_name(mut p: Parser) -> Name fails { Error } {
-    let first = p.name()?
-    if p.take(".") { Name { table: .Some(first), column: p.name()? } } else { Name { table: .None, column: first } }
+    let name = p.own_column()?
+    if p.take(".") { Name { table: .Some(name.column), column: p.name()?, at: name.at } } else { name }
+}
+
+fn Parser.own_column(mut p: Parser) -> Name fails { Error } {
+    let at = p.lexemes[p.next].at
+    Name { column: p.name()?, at: .Some(at) }
 }
 
 fn Parser.statement(mut p: Parser) -> Statement fails { Error } {
@@ -100,7 +105,7 @@ fn Parser.statement(mut p: Parser) -> Statement fails { Error } {
         let table = p.name()?
         p.expect("set")?
         let changes = p.list { p =>
-            let column = p.name()?
+            let column = p.own_column()?
             p.expect("=")?
             Assignment { column, value: p.expression()? }
         }?
@@ -148,7 +153,7 @@ fn Parser.create(mut p: Parser) -> Statement fails { Error } {
         p.expect("on")?
         let table = p.name()?
         p.expect("(")?
-        let column = p.name()?
+        let column = p.own_column()?
         p.expect(")")?
         return .CreateIndex { name, table, column, method: p.index_method()? }
     }
@@ -242,17 +247,17 @@ fn Parser.change(mut p: Parser) -> Change fails { Error } {
     }
     if p.take("drop") {
         p.expect("column")?
-        return .Drop(p.name()?)
+        return .Drop(p.own_column()?)
     }
     if p.take("rename") {
         if p.take("to") { return .RenameTable(p.name()?) }
         p.expect("column")?
-        let from = p.name()?
+        let from = p.own_column()?
         p.expect("to")?
         return .Rename { from, to: p.name()? }
     }
     p.expect_all(["alter", "column"])?
-    let column = p.name()?
+    let column = p.own_column()?
     let set = p.take("set")
     if !set { p.expect("drop")? }
     if p.take("default") {
@@ -265,9 +270,9 @@ fn Parser.change(mut p: Parser) -> Change fails { Error } {
 fn Parser.insert(mut p: Parser) -> Statement fails { Error } {
     p.expect("into")?
     let table = p.name()?
-    let columns: Option<Vec<str>> = .None
+    let columns: Option<Vec<Name>> = .None
     if p.take("(") {
-        columns = .Some(p.list { p => p.name()? }?)
+        columns = .Some(p.list { p => p.own_column()? }?)
         p.expect(")")?
     }
     if !p.take("values") { return .Insert { table, columns, source: .Query(p.query()?) } }

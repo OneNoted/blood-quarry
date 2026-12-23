@@ -45,8 +45,8 @@ test "a check accepts unknown and refuses false" {
     for bad in [
         ("insert into t values(3,2)", "t.hi fails its CHECK"),
         ("update t set lo=9", "t.hi fails its CHECK"),
-        ("alter table t drop column lo", "no such column: lo"),
-        ("alter table t rename column hi to high", "no such column: hi"),
+        ("alter table t drop column lo", "no such column: lo; the columns are hi"),
+        ("alter table t rename column hi to high", "no such column: hi; the columns are lo, high"),
     ] {
         assert refusal("$schema ${bad.0}") == bad.1
     }
@@ -57,8 +57,8 @@ test "a check is understood before there are rows" {
     for bad in [
         ("sum(a)", "a CHECK cannot contain an aggregate"),
         ("rank() over()", "a CHECK cannot contain a window function"),
-        ("b", "no such column: b"),
-        ("t.a", "no such column: t.a"),
+        ("b", "no such column: b; the columns are a"),
+        ("t.a", "no such column: t.a; the columns are a"),
         ("a = ?", "a CHECK cannot contain a parameter"),
     ] {
         assert refusal("create table t(a integer check(${bad.0}))") == bad.1

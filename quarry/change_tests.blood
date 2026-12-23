@@ -101,7 +101,7 @@ test "index names are unique and a column has one index" {
     for bad in [
         ("create index x on t(a)", "index already exists: primary a"),
         ("drop index x", "no such index: x"),
-        ("create index x on t(c)", "no such column: c"),
+        ("create index x on t(c)", "no such column: c; the columns are a, b"),
         ("create index x on t(b); create index y on t(b)", "index already exists: x"),
         ("create index x on t(b); create table u(n any); create index X on u(n)", "index already exists: x"),
     ] {

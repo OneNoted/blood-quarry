@@ -45,9 +45,7 @@ fn Column.check_definition(c: Column) fails { Error } {
 
 fn Table.find(t: Table, column: str) -> Option<u64> { t.columns.find_index { c => c.name.eq_ignore_ascii_case(column) } }
 
-fn Table.column(t: Table, name: str) -> u64 fails { Error } {
-    t.find(name) ?? fail .Missing { kind: .Column, name: name.clone() }
-}
+fn Table.column(t: Table, name: Name) -> u64 fails { Error } { t.find(name.column) ?? fail name.unknown(t.fields("")) }
 
 fn Table.fields(t: Table, label: str) -> Vec<Field> {
     [Field { table: label.clone(), name: c.name.clone() } for c in t.columns]
@@ -65,7 +63,7 @@ fn Table.check_definition(t: Table) fails { Error } {
     if t.name.is_empty() { fail .Invalid("a table needs a name") }
     for i in 0..t.columns.len() {
         t.columns[i].check_definition()?
-        if t.column(t.columns[i].name)? != i { fail .Taken { kind: .Column, name: t.columns[i].name.clone() } }
+        if t.find(t.columns[i].name) != .Some(i) { fail .Taken { kind: .Column, name: t.columns[i].name.clone() } }
     }
     if t.columns.count({ c => c.key is .Primary }) > 1 { fail .Invalid("a table has at most one primary key") }
 }
@@ -112,7 +110,12 @@ priv fn Table.rules(t: Table) -> Vec<(u64, Scalar)> fails { Error } {
     let scope = Scope { fields: t.fields(""), parameters: [], items: [] }
     let rules: Vec<(u64, Scalar)> = []
     for i in 0..t.columns.len() {
-        if t.columns[i].check is .Some(check) { rules.push((i, scope.bind_row(check.rule, "a CHECK")?)) }
+        let .Some(check) = t.columns[i].check else { continue }
+        let rule = scope.bind_row(check.rule, "a CHECK") catch {
+            Error.NoColumn { name, known, .. } => fail .NoColumn { name: name.clone(), known: known.clone(), at: .None },
+            _ => ?,
+        }
+        rules.push((i, rule))
     }
     rules
 }
@@ -134,11 +137,11 @@ fn Table.refuse(t: Table, column: u64, move reason: Refusal) -> Error {
 
 fn Table.blank_row(t: Table) -> Vec<Value> { [c.fallback.clone() ?? .Null for c in t.columns] }
 
-fn Table.targets(t: Table, columns: [str]) -> Vec<u64> fails { Error } {
+fn Table.targets(t: Table, columns: [Name]) -> Vec<u64> fails { Error } {
     let slots: Vec<u64> = []
     for name in columns {
         let slot = t.column(name)?
-        if slots.contains(slot) { fail .Taken { kind: .Column, name: name.clone() } }
+        if slots.contains(slot) { fail .Taken { kind: .Column, name: name.column.clone() } }
         slots.push(slot)
     }
     slots

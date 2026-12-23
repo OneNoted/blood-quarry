@@ -29,7 +29,7 @@ test "an index never hides an error a scan would raise" {
 test "explain names the steps without running them" {
     let plan = answer("$PAIRS explain select a+'bad' from t where a=1")?
     assert plan == "operator,detail\nlookup,t primary a\nfilter,where\nproject,1 columns"
-    assert refusal("$PAIRS explain select * from t order by missing") == "no such column: missing"
+    assert refusal("$PAIRS explain select * from t order by missing") == "no such column: missing; the columns are a, b"
     assert refusal("$PAIRS explain analyze select 'x'+a from t") == "expected a number, found text 'x'"
     assert refusal("explain select 1") == "EXPLAIN needs a SELECT that reads a table"
 }

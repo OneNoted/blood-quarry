@@ -67,6 +67,36 @@ test "an error points at the line it is about" {
     assert shown == "line 2: expected ;\n  from t wher a = 1\n              ^"
 }
 
+priv fn explained(sql: str) -> str {
+    let db = Database.new()
+    try {
+        let _ = db.import_csv("orders", "id,region,price\n1,West,2.50")?
+        let _ = db.run(sql, [])?
+        "accepted"
+    } catch { error => error.explain(sql) }
+}
+
+test "an unknown column is shown in its place with the columns there are" {
+    assert explained("select region,\n  sum(pric)\nfrom orders") == "line 2: no such column: pric\n    sum(pric)\n        ^\n  the columns are id, region, price"
+    assert explained("select id from orders where region = West").ends_with("region = West\n${" ".repeat(39)}^\n  the columns are id, region, price")
+    for marked in [
+        "select @orders.nope from orders", "select id from orders order by @nope", "select 1 from orders group by @nope",
+        "update orders set @nope = 1", "insert into orders(id, @nope) values(1, 2)", "create index i on orders(@nope)",
+        "alter table orders drop column @nope", "select 1 from orders as o join orders as p on o.id = @p.nope",
+        "select rank() over(order by @nope) from orders", "delete from orders where id = 1 and @nope = 2",
+    ] {
+        let place = " ".repeat(marked.find("@")?)
+        assert explained(marked.replace("@", "")).contains("\n  $place^\n  the columns are ")
+    }
+    assert explained("select id from orders as o join orders as p on o.id = p.id") == "line 1: ambiguous column: id\n  select id from orders as o join orders as p on o.id = p.id\n         ^"
+}
+
+test "a wide table is not listed to its end" {
+    let names = std.text.join(["c$i" for i in 0..50], ",")
+    let message = refusal_over(names, "select x from t")
+    assert message.ends_with("c38, c39 and 10 more")
+}
+
 test "a query keeps qualified names, aliases and a zero limit" {
     let script = Script.parse("SELECT t.*, t.\"Unit Price\" AS price, id FROM t LIMIT 0;")?
     let .Query(query) = script.statements[0] else { fail Error.Invalid("not a query") }

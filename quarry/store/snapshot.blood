@@ -105,7 +105,7 @@ fn Database.from_snapshot(text: str) -> Database fails { Error } {
     while records.sees("index") || records.sees("btree") {
         let method: Method = if records.sees("btree") { .BTree } else { .Hash }
         let names = records.take(if method is .BTree { "btree" } else { "index" }, 4)?
-        db.create_index(names[1].text, names[2].text, names[3].text, method)?
+        db.create_index(names[1].text, names[2].text, Name.plain(names[3].text), method)?
     }
     db.check_references()?
     if db.to_snapshot(edition) != text { fail .Damaged("the records are incomplete or out of order") }

@@ -18,8 +18,8 @@ test "joins are checked even without rows" {
         ("select id from a join b on a.id=b.id", "ambiguous column: id"),
         ("select * from a join b on a.id=a.id", "ON must compare a column from each side of the JOIN"),
         ("select * from a join a on a.id=a.id", "table already exists: a"),
-        ("select a.id from a as s", "no such column: a.id"),
-        ("select c.id from a join b on a.id=b.id", "no such column: c.id"),
+        ("select a.id from a as s", "no such column: a.id; the columns are id"),
+        ("select c.id from a join b on a.id=b.id", "no such column: c.id; the columns are a.id, b.id"),
     ] {
         assert refusal("$schema ${bad.0}") == bad.1
     }
