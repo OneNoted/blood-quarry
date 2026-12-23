@@ -9,3 +9,7 @@ run = "blood test"
 
 [tasks.build]
 run = "mkdir -p build && blood build -o build/quarry"
+
+[tasks.oracle]
+depends = ["build"]
+run = "python3 tests/oracle/sqlite.py build/quarry"
