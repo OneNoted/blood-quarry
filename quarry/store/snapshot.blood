@@ -98,7 +98,7 @@ fn Database.from_snapshot(text: str) -> Database fails { Error } {
         fail .Damaged(if text.starts_with("quarry,") { "it was written by a newer Quarry" } else { "this is not a Quarry database" })
     }
     let edition = EDITIONS[at]
-    let records = Records { list: read_records(text) ?? fail .Damaged("the records cannot be read"), edition }
+    let records = Records { list: read_records(text, ',') ?? fail .Damaged("the records cannot be read"), edition }
     let _ = records.take("quarry", 2)?
     let db = Database.new()
     while records.sees("table") { db.create(records.table()?)? }

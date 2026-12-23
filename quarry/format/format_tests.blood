@@ -30,6 +30,15 @@ test "normalizing keeps quotes and fixes line ends" {
     assert normalize_csv("\n")? == "\n"
 }
 
+test "semicolons or tabs separate the cells of a header without commas" {
+    assert answer_over("id;price\n1;12,50\n2;1.234,50\n3;7", "select * from t")? == "id,price\n1,12.50\n2,\"1.234,50\"\n3,7"
+    assert answer_over("id\tnote\n1\t12,50\n2\ta;b", "select * from t")? == "id,note\n1,\"12,50\"\n2,a;b"
+    assert answer_over("\"a;b\",c\n1,2;3", "select * from t")? == "a;b,c\n1,2;3"
+    assert answer_over("\"a,b\";c\r\n1;\"2,5\"", "select * from t")? == "\"a,b\",c\n1,\"2,5\""
+    assert answer_over("a\n1;2", "select * from t")? == "a\n1;2"
+    assert normalize_csv("a;b\r\n\"x;y\";1,5")? == "a;b\n\"x;y\";1,5\n"
+}
+
 test "a damaged file is refused with its line" {
     for bad in [
         ("a\n\"abc", "t: unclosed quote on line 2"),

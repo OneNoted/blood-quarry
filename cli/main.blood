@@ -22,7 +22,7 @@ priv enum Command {
     Query {
         @cli.Command(positional: true, help: "Statements separated by semicolons")
         sql: str
-        @cli.Command(positional: true, value_name: "CSV", help: "Each file is the table with its name, and other tables take the remaining files in order. - is standard input")
+        @cli.Command(positional: true, value_name: "CSV", help: "Each file is the table with its name, and other tables take the remaining files in order. Commas, semicolons or tabs separate the cells. - is standard input")
         files: Vec<str>
     }
     @cli.Command(help: "Run SQL on a database file and save the changes if every statement succeeds")
