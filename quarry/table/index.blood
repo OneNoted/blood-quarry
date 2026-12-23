@@ -1,0 +1,154 @@
+namespace quarry
+
+priv const FANOUT: u64 = 16
+
+@derive(Copy, Eq)
+enum Method { Hash, BTree }
+
+fn Method.name(m: Method) -> str {
+    match m {
+        .Hash => "hash",
+        .BTree => "btree",
+    }
+}
+
+struct Index { column: u64, order: Vec<u64>, directory: Directory }
+
+enum Directory {
+    Hash { groups: Map<Value, u64>, starts: Vec<u64> }
+    BTree { levels: Vec<Vec<u64>> }
+}
+
+struct Hits { rows: Vec<u64> = [], branches: u64 = 0, leaves: u64 = 0 }
+
+fn Index.build(column: u64, rows: [Vec<Value>], method: Method) -> Index {
+    match method {
+        .Hash => Index.build_hash(column, rows),
+        .BTree => Index.build_tree(column, rows),
+    }
+}
+
+priv fn Index.build_hash(column: u64, rows: [Vec<Value>]) -> Index {
+    let groups: Map<Value, u64> = Map.new()
+    let members: Vec<Vec<u64>> = []
+    for i in 0..rows.len() {
+        let value = rows[i][column]
+        if value is .Null { continue }
+        if groups.get_cloned(value) is .Some(group) {
+            members[group].push(i)
+        } else {
+            groups.insert(value.clone(), members.len())
+            members.push([i])
+        }
+    }
+    let order: Vec<u64> = Vec.with_capacity(rows.len())
+    let starts: Vec<u64> = [0]
+    for group in members {
+        order.append_copy(group)
+        starts.push(order.len())
+    }
+    Index { column, order, directory: .Hash { groups, starts } }
+}
+
+priv fn Index.build_tree(column: u64, rows: [Vec<Value>]) -> Index {
+    let order: Vec<u64> = [i for i in 0..rows.len() if !(rows[i][column] is .Null)]
+    order.sort_by { a, b => rows[a][column].cmp(rows[b][column]) }
+    let levels: Vec<Vec<u64>> = []
+    let last = last_of_each_page(order)
+    while last.len() > 1 {
+        let next = last_of_each_page(last)
+        levels.push(last)
+        last = next
+    }
+    Index { column, order, directory: .BTree { levels } }
+}
+
+priv fn last_of_each_page(entries: [u64]) -> Vec<u64> {
+    [entries[std.num.min((page + 1) * FANOUT, entries.len()) - 1] for page in 0..page_count(entries)]
+}
+
+priv fn page_count(entries: [u64]) -> u64 { (entries.len() + FANOUT - 1) / FANOUT }
+
+fn Index.leaf_pages(index: Index) -> u64 { page_count(index.order) }
+
+fn Index.is_unique(index: Index, rows: [Vec<Value>]) -> bool {
+    match index.directory {
+        .Hash { groups, .. } => groups.len() == index.order.len(),
+        .BTree { .. } => {
+            for i in 1..index.order.len() {
+                if rows[index.order[i - 1]][index.column] == rows[index.order[i]][index.column] { return false }
+            }
+            true
+        }
+    }
+}
+
+fn Index.find(index: Index, value: Value, rows: [Vec<Value>]) -> Vec<u64> {
+    match index.directory {
+        .Hash { groups, starts } => {
+            let .Some(group) = groups.get_cloned(value) else { return [] }
+            index.order.slice(starts[group], starts[group + 1])
+        }
+        .BTree { .. } => if value is .Null { [] } else { index.seek(Bounds.exactly(value), rows).rows }
+    }
+}
+
+fn Index.contains(index: Index, value: Value, rows: [Vec<Value>]) -> bool {
+    match index.directory {
+        .Hash { groups, .. } => groups.contains(value),
+        .BTree { .. } => index.find(value, rows).len() > 0,
+    }
+}
+
+fn Index.seek(index: Index, bounds: Bounds, rows: [Vec<Value>]) -> Hits {
+    let hits = Hits {}
+    let page: u64 = 0
+    if index.directory is .BTree { levels } {
+        for depth in 0..levels.len() {
+            let level = levels[levels.len() - 1 - depth]
+            hits.branches += 1
+            let at = page * FANOUT
+            while at < level.len() && bounds.starts_after(rows[level[at]][index.column]) { at += 1 }
+            if at == level.len() { return hits }
+            page = at
+        }
+    }
+    for at in page * FANOUT..index.order.len() {
+        if at % FANOUT == 0 { hits.leaves += 1 }
+        let row = index.order[at]
+        if bounds.starts_after(rows[row][index.column]) { continue }
+        if bounds.ends_before(rows[row][index.column]) { break }
+        hits.rows.push(row)
+    }
+    hits
+}
+
+struct Bounds { low: Option<Bound> = .None, high: Option<Bound> = .None }
+
+struct Bound { value: Value, open: bool = false }
+
+fn Bounds.exactly(value: Value) -> Bounds {
+    Bounds { low: .Some(Bound { value: value.clone() }), high: .Some(Bound { value: value.clone() }) }
+}
+
+fn Bounds.starts_after(b: Bounds, value: Value) -> bool {
+    let .Some(low) = b.low else { return false }
+    value < low.value || (low.open && value == low.value)
+}
+
+fn Bounds.ends_before(b: Bounds, value: Value) -> bool {
+    let .Some(high) = b.high else { return false }
+    value > high.value || (high.open && value == high.value)
+}
+
+fn Bounds.is_empty(b: Bounds) -> bool {
+    if b.low is .Some(low) && b.high is .Some(high) {
+        return low.value > high.value || (low.value == high.value && (low.open || high.open))
+    }
+    false
+}
+
+fn Bounds.tighten(mut b: Bounds, other: Bounds) {
+    if other.low is .Some(low) && !b.starts_after(low.value) { b.low = .Some(low.clone()) }
+    if other.high is .Some(high) && !b.ends_before(high.value) { b.high = .Some(high.clone()) }
+}

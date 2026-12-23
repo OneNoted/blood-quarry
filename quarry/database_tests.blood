@@ -1,0 +1,71 @@
+namespace shipping
+
+priv fn one(mut db: quarry.Database, sql: str, parameters: [quarry.Value]) -> quarry.ResultSet fails { quarry.Error } {
+    let results = db.run(sql, parameters)?
+    results[0].clone()
+}
+
+test "another namespace can store, copy and query typed values" {
+    let db = quarry.Database.new()
+    let _ = db.run("create table t(id integer primary key, s text)", [])?
+    assert db.import_csv("t", "id,s\n1,\"5\"\n2,")? == 2
+    let copy = quarry.Database.from_bytes(db.to_bytes())?
+    let result = one(mut copy, "select id,s from t order by id;", [])?
+    assert result.columns[1] == "s" && result.rows.len() == 2
+    assert result.rows[0][0] == .Integer(1)
+    assert result.rows[0][1] == .Text("5")
+    assert result.rows[1][1] == .Null
+}
+
+test "an answer never changes the database" {
+    let db = quarry.Database.new()
+    let _ = db.run("create table t(id integer); insert into t values(1)", [])?
+    assert db.answer(quarry.Script.parse("select * from t; show tables")?, [])?.len() == 2
+    assert db.answer(quarry.Script.parse("")?, [])?.is_empty()
+    assert (try db.answer(quarry.Script.parse("select * from t; delete from t")?, [])).is_err()
+}
+
+test "parameters keep their type and are never read as SQL" {
+    let db = quarry.Database.new()
+    let text = "x'); delete from t; --?"
+    let sql = "create table t(id integer primary key, s text); insert into t values(?,?); update t set id=id+?; -- ?"
+    let _ = db.run(sql, [.Integer(2), .Text(text.clone()), .Integer(1)])?
+    let result = one(mut db, "select s,'?',? from t where id=?", [.Null, .Integer(3)])?
+    assert result.rows[0][0] == .Text(text)
+    assert result.rows[0][1] == .Text("?")
+    assert result.rows[0][2] == .Null
+}
+
+test "parameters stand for values only and must all be given" {
+    let db = quarry.Database.new()
+    for sql in ["create table ?(n any)", "create table t(n any check(n=?))", "create table t(n any)", "create table t(n integer); insert into t values(?,?)"] {
+        assert (try db.run(sql, [.Integer(1)])).is_err()
+    }
+    assert one(mut db, "show tables", [])?.rows.is_empty()
+}
+
+test "a parsed script can run again on a changed schema" {
+    let db = quarry.Database.new()
+    let _ = db.run("create table t(id integer primary key); insert into t values(3),(4)", [])?
+    let script = quarry.Script.parse("select *,id+? as n from t where id=?")?
+    assert script.parameters == 2
+    assert db.answer(script, [.Integer(2), .Integer(3)])?[0].rows[0][1] == .Integer(5)
+    let _ = db.run("alter table t add s text default 'x'", [])?
+    let wider = db.answer(script, [.Integer(10), .Integer(4)])?
+    assert wider[0].columns.len() == 3 && wider[0].rows[0][2] == .Integer(14)
+    assert (try db.answer(script, [])).is_err()
+    let _ = db.run("alter table t rename to old", [])?
+    assert (try db.answer(script, [.Integer(2), .Integer(3)])).is_err()
+}
+
+test "appended rows get defaults and are refused as a whole" {
+    let db = quarry.Database.new()
+    let _ = db.run("create table t(a integer primary key, b text default 'x')", [])?
+    let batch = quarry.ResultSet { columns: ["A"], rows: [[.Integer(i.to_i64())] for i in 0..50] }
+    assert db.append("t", batch)? == 50
+    assert one(mut db, "select b from t where a=40", [])?.rows[0][0] == .Text("x")
+    assert (try db.append("t", batch)).is_err()
+    assert (try db.append("t", quarry.ResultSet { columns: ["a"], rows: [[]] })).is_err()
+    assert (try db.append("t", quarry.ResultSet { columns: ["a", "A"], rows: [] })).is_err()
+    assert one(mut db, "select * from t", [])?.rows.len() == 50
+}

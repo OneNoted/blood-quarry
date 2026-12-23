@@ -1,6 +1,7 @@
 Package {
-    name: "quarry"
-    version: "0.8.0"
-    src: "src"
-    entry: "quarry.main"
+    name: "quarry.cli"
+    src: "cli"
+    entry: "quarry.cli.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "quarry", caps: [] }]
 }

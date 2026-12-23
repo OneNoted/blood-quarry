@@ -1,0 +1,152 @@
+namespace quarry
+
+enum Scalar {
+    Literal(Value)
+    Slot(u64)
+    Unary { op: Unary, value: Scalar }
+    Binary { op: Binary, left: Scalar, right: Scalar }
+    Between { value: Scalar, low: Scalar, high: Scalar }
+    In { value: Scalar, options: Vec<Scalar> }
+    Case { arms: Vec<(Scalar, Scalar)>, otherwise: Option<Scalar> }
+}
+
+fn Scalar.evaluate(e: Scalar, row: [Value]) -> Value fails { Error } {
+    match e {
+        .Literal(value) => value.clone(),
+        .Slot(at) => row[at].clone(),
+        .Unary { op, value } => op.apply(value.evaluate(row)?)?,
+        .Binary { op: .And, left, right } => decide(left, right, row, false)?,
+        .Binary { op: .Or, left, right } => decide(left, right, row, true)?,
+        .Binary { op: .Coalesce, left, right } => {
+            let value = left.evaluate(row)?
+            if value is .Null { right.evaluate(row)? } else { value }
+        }
+        .Binary { op, left, right } => {
+            let a = left.evaluate(row)?
+            op.apply(a, right.evaluate(row)?)?
+        }
+        .Between { value, low, high } => between(value.evaluate(row)?, low, high, row)?,
+        .In { value, options } => is_in(value.evaluate(row)?, options, row)?,
+        .Case { arms, otherwise } => {
+            for arm in arms {
+                if arm.0.holds(row)? { return arm.1.evaluate(row)? }
+            }
+            if otherwise is .Some(value) { value.evaluate(row)? } else { .Null }
+        }
+    }
+}
+
+fn Scalar.holds(e: Scalar, row: [Value]) -> bool fails { Error } { e.evaluate(row)?.truth()? == .Some(true) }
+
+priv fn decide(left: Scalar, right: Scalar, row: [Value], decisive: bool) -> Value fails { Error } {
+    let a = left.evaluate(row)?.truth()?
+    if a == .Some(decisive) { return Value.from_bool(decisive) }
+    let b = right.evaluate(row)?.truth()?
+    if b == .Some(decisive) { return Value.from_bool(decisive) }
+    if a is .None || b is .None { .Null } else { Value.from_bool(!decisive) }
+}
+
+priv fn between(value: Value, from: Scalar, to: Scalar, row: [Value]) -> Value fails { Error } {
+    if value is .Null { return .Null }
+    let low = from.evaluate(row)?
+    if !(low is .Null) && value < low { return Value.from_bool(false) }
+    let high = to.evaluate(row)?
+    if !(high is .Null) && value > high { return Value.from_bool(false) }
+    if low is .Null || high is .Null { .Null } else { Value.from_bool(true) }
+}
+
+priv fn is_in(value: Value, options: [Scalar], row: [Value]) -> Value fails { Error } {
+    let unknown = false
+    for option in options {
+        let candidate = option.evaluate(row)?
+        if candidate is .Null || value is .Null {
+            unknown = true
+        } else if candidate == value {
+            return Value.from_bool(true)
+        }
+    }
+    if unknown { .Null } else { Value.from_bool(false) }
+}
+
+fn Unary.apply(op: Unary, value: Value) -> Value fails { Error } {
+    if op is .IsNull { return Value.from_bool(value is .Null) }
+    if value is .Null { return .Null }
+    match op {
+        .Negate => .Integer(value.integer()?.checked_neg() ?? fail .Overflow),
+        .Abs => {
+            let n = value.integer()?
+            if n < 0 { .Integer(n.checked_neg() ?? fail .Overflow) } else { .Integer(n) }
+        }
+        .Not => Value.from_bool(value.truth()? == .Some(false)),
+        .Lower => .Text(std.text.ascii_lower_str(value.text()?)),
+        .Upper => .Text(std.text.ascii_upper_str(value.text()?)),
+        .Trim => .Text(value.text()?.trim()),
+        .Length => Value.count(char_count(value.text()?)),
+        .IsNull => .Null,
+    }
+}
+
+fn Binary.apply(op: Binary, left: Value, right: Value) -> Value fails { Error } {
+    if op is .NullIf { return if left == right { .Null } else { left.clone() } }
+    if left is .Null || right is .Null { return .Null }
+    match op {
+        .Equal => Value.from_bool(left == right),
+        .Unequal => Value.from_bool(left != right),
+        .Less => Value.from_bool(left < right),
+        .LessEqual => Value.from_bool(left <= right),
+        .Greater => Value.from_bool(left > right),
+        .GreaterEqual => Value.from_bool(left >= right),
+        .Like => {
+            let text = std.text.ascii_lower_str(left.text()?)
+            Value.from_bool(like(text, std.text.ascii_lower_str(right.text()?)))
+        }
+        _ => op.calculate(left.integer()?, right.integer()?)?,
+    }
+}
+
+priv fn Binary.calculate(op: Binary, a: i64, b: i64) -> Value fails { Error } {
+    if b == 0 && (op is .Divide || op is .Remainder) { return .Null }
+    try {
+        match op {
+            .Add => .Integer(a.checked_add(b)?),
+            .Subtract => .Integer(a.checked_sub(b)?),
+            .Multiply => .Integer(a.checked_mul(b)?),
+            .Divide => .Integer(a.checked_div(b)?),
+            .Remainder => .Integer(a.checked_rem(b)?),
+            _ => .Null,
+        }
+    } catch {
+        std.Overflow {} | std.DivByZero {} => fail .Overflow,
+    }
+}
+
+priv fn char_count(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+priv fn like(text: [u8], pattern: [u8]) -> bool {
+    let i: u64 = 0
+    let j: u64 = 0
+    let retry: Option<(u64, u64)> = .None
+    while i < text.len() {
+        if j < pattern.len() && pattern[j] == '%' {
+            j += 1
+            retry = .Some((i, j))
+        } else if j < pattern.len() && pattern[j] == '_' {
+            i += std.text.scalar_len(text[i])
+            j += 1
+        } else if j < pattern.len() && pattern[j] == text[i] {
+            i += 1
+            j += 1
+        } else {
+            let .Some(from) = retry else { return false }
+            i = from.0 + std.text.scalar_len(text[from.0])
+            j = from.1
+            retry = .Some((i, j))
+        }
+    }
+    while j < pattern.len() && pattern[j] == '%' { j += 1 }
+    j == pattern.len()
+}

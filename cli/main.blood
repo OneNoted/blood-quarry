@@ -1,0 +1,154 @@
+namespace quarry.cli
+
+priv const VERSION: str = "quarry 0.9.0"
+
+@derive(cli.Command)
+priv struct App { options: Options, command: Command }
+
+@derive(cli.Command)
+priv struct Options {
+    @cli.Command(short: "f", help: "How to print results (default: table on a terminal, csv otherwise)")
+    format: Option<Format>
+    @cli.Command(short: "p", value_name: "VALUE", allow_hyphen_values: true, help: "Value for the next ? in the SQL, as in a CSV cell")
+    param: Vec<str>
+}
+
+@derive(cli.Value, Copy)
+enum Format { Table, Csv, Json, Jsonl }
+
+@derive(cli.Command)
+priv enum Command {
+    @cli.Command(root: true, help: "Query CSV files with SQL, or keep tables in a small database file.")
+    Query {
+        @cli.Command(positional: true, help: "Statements separated by semicolons")
+        sql: str
+        @cli.Command(positional: true, value_name: "CSV", help: "Each file is the table with its name, and other tables take the remaining files in order. - is standard input")
+        files: Vec<str>
+    }
+    @cli.Command(help: "Run SQL on a database file and save the changes if every statement succeeds")
+    Db {
+        @cli.Command(positional: true, help: "Database file, created by the first change")
+        path: str
+        @cli.Command(positional: true, help: "Statements separated by semicolons (default or -: standard input)")
+        sql: Option<str>
+    }
+    @cli.Command(help: "Append a CSV file to a table, creating the table if needed")
+    Import {
+        @cli.Command(positional: true, help: "Database file")
+        path: str
+        @cli.Command(positional: true, help: "Table to fill")
+        table: str
+        @cli.Command(positional: true, value_name: "CSV", help: "File to read, or - for standard input")
+        file: str
+    }
+    @cli.Command(help: "Print a database as SQL that rebuilds it")
+    Dump {
+        @cli.Command(positional: true, help: "Database file")
+        path: str
+    }
+    @cli.Command(help: "Check a database and copy it to a new file")
+    Backup {
+        @cli.Command(positional: true, help: "Database file")
+        path: str
+        @cli.Command(positional: true, help: "File to create")
+        copy: str
+    }
+    @cli.Command(help: "Add page checksums to a database from before 0.5, keeping the old file as PATH.legacy")
+    Upgrade {
+        @cli.Command(positional: true, help: "Database file")
+        path: str
+    }
+    @cli.Command(help: "Check every page, row and index of a database")
+    Integrity {
+        @cli.Command(positional: true, help: "Database file")
+        path: str
+        @cli.Command(help: "List the pages and their checksums")
+        pages: bool
+    }
+    @cli.Command(help: "Count integers, texts and nulls in each column of a CSV file")
+    Profile {
+        @cli.Command(positional: true, value_name: "CSV", help: "File to read, or - for standard input")
+        file: str
+    }
+    @cli.Command(help: "Check the quoting of a CSV file and print it with LF line ends")
+    Normalize {
+        @cli.Command(positional: true, value_name: "CSV", help: "File to read, or - for standard input")
+        file: str
+    }
+}
+
+enum Fault {
+    Sql { sql: str, error: quarry.Error }
+    Usage(str)
+    NotText(str)
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { run(std.os.args()) }
+
+fn run(words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let app = try { cli.parse_versioned<App>("quarry", VERSION, words)? } catch { usage => return cli.report(usage) }
+    let output = try { app.output()? } catch {
+        std.sys.IoError { kind, path } => return complain("$path: ${describe_io(kind)}", 1),
+        Fault.Sql { sql, error } => return complain(error.explain(sql), 2),
+        Fault.Usage(text) => return complain(text, 2),
+        Fault.NotText(path) => return complain("$path is not UTF-8 text", 2),
+        error => return complain(error.message(), 2),
+    }
+    try { std.sys.Stdio.write_out(output)? } catch {
+        std.sys.IoError { kind, .. } => return complain("the command has run, but its output was lost: ${describe_io(kind)}", 1),
+    }
+    0
+}
+
+priv fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("quarry: $text")
+    code
+}
+
+priv fn describe_io(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "no such file",
+        .Denied => "permission denied",
+        .Exists => "the file already exists",
+        .IsDir => "this is a directory",
+        .Invalid => "this is not a regular file",
+        _ => "$kind",
+    }
+}
+
+priv fn App.output(app: App) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fault, quarry.Error, std.sys.IoError } {
+    let parameters: Vec<quarry.Value> = [quarry.Value.from_quoted_cell(text) for text in app.options.param]
+    let results: Vec<quarry.ResultSet> = match app.command {
+        .Query { sql, files } => query_files(sql, files, parameters)?,
+        .Db { path, sql } => query_database(path, script_text(sql ?? "-")?, parameters)?,
+        .Import { path, table, file } => change_database(path, .Import { table: table.clone(), csv: read_text(file)? })?,
+        .Backup { path, copy } => [back_up(path, copy)?.summary()],
+        .Upgrade(path) => [upgrade(path)?.summary()],
+        .Integrity { path, pages } => {
+            let checked = quarry.Integrity.check(read_database(path)?)?
+            [if pages { checked.page_list() } else { checked.summary() }]
+        }
+        .Profile(file) => [quarry.profile_csv(file, read_text(file)?)?],
+        .Dump(path) => return open_database(path)?.to_sql(),
+        .Normalize(file) => return quarry.normalize_csv(read_text(file)?)?,
+    }
+    render(results, app.options.format ?? if std.sys.Stdio.is_tty(1) { .Table } else { .Csv })?
+}
+
+priv fn script_text(sql: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fault, std.sys.IoError } {
+    if sql == "-" { read_text("-")? } else { sql.clone() }
+}
+
+priv fn render(results: [quarry.ResultSet], format: Format) -> str fails { quarry.Error } {
+    let out = ""
+    for result in results {
+        if format is .Table && out.len() > 0 { out.push("\n") }
+        out.push(match format {
+            .Table => result.to_text(),
+            .Csv => result.to_csv(),
+            .Json => result.to_json()?,
+            .Jsonl => result.to_json_lines()?,
+        })
+    }
+    out
+}

@@ -1,0 +1,40 @@
+namespace quarry
+
+test "rollback restores rows and tables" {
+    let sql = "$PAIRS begin transaction; delete from t; create table extra(id any); rollback;"
+    assert answer("$sql create table extra(s text); select count(*) as n from t")? == "n\n3"
+    assert answer("$sql begin; delete from t; commit; select * from t")? == "a,b"
+}
+
+test "a refused script changes nothing" {
+    let db = Database.new()
+    let _ = db.run(PAIRS, [])?
+    for bad in [
+        ("begin; begin", "a transaction is already open"),
+        ("begin", "the script ends inside a transaction: COMMIT or ROLLBACK is missing"),
+        ("commit", "COMMIT needs an open transaction"),
+        ("rollback", "ROLLBACK needs an open transaction"),
+        ("select bad from t", "no such column: bad"),
+    ] {
+        let message = try {
+            let _ = db.run("begin; delete from t; commit; ${bad.0}", [])?
+            "accepted"
+        } catch { error => error.message() }
+        assert message == bad.1
+        assert db.tables[0].rows.len() == 3
+    }
+}
+
+test "rollback to keeps the savepoint and drops the ones after it" {
+    let sql = "$PAIRS begin; delete from t where a=3; savepoint s; drop table t; savepoint next;"
+    let undo = "rollback to s; delete from t; rollback to savepoint S;"
+    assert answer("$sql $undo release s; commit; select count(*) as n from t")? == "n\n2"
+    assert refusal("$sql $undo release next; commit") == "no such savepoint: next"
+}
+
+test "a savepoint hides an older one of the same name" {
+    let sql = "$PAIRS begin; savepoint x; delete from t; savepoint x; drop table t; rollback to x;"
+    assert answer("$sql release x; commit; select * from t")? == "a,b"
+    assert answer("$sql release x; rollback to x; commit; select count(*) as n from t")? == "n\n3"
+    assert refusal("savepoint x") == "SAVEPOINT needs an open transaction"
+}

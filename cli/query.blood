@@ -1,0 +1,45 @@
+namespace quarry.cli
+
+priv fn query_files(sql: str, files: [str], parameters: [quarry.Value]) -> Vec<quarry.ResultSet>
+    needs { std.sys.Fs, std.sys.Stdio } fails { Fault, quarry.Error, std.sys.IoError } {
+    let script = parse_script(sql)?
+    let db = quarry.Database.new()
+    for pair in match_files(script.tables(), files)? { let _ = db.import_csv(pair.0, read_text(pair.1)?)? }
+    db.execute(script, parameters)?
+}
+
+priv fn query_database(path: str, sql: str, parameters: [quarry.Value]) -> Vec<quarry.ResultSet>
+    needs { std.sys.Fs } fails { Fault, quarry.Error, std.sys.IoError } {
+    let script = parse_script(sql)?
+    if script.is_read_only() { return open_database(path)?.answer(script, parameters)? }
+    change_database(path, .Execute { script, parameters: parameters.to_vec() })?
+}
+
+priv fn parse_script(sql: str) -> quarry.Script fails { Fault } {
+    try { quarry.Script.parse(sql)? } catch { error => fail .Sql { sql: sql.clone(), error } }
+}
+
+priv fn match_files(tables: Vec<str>, files: [str]) -> Vec<(str, str)> fails { Fault } {
+    if tables.len() != files.len() {
+        let names = if tables.is_empty() { "no tables" } else { std.text.join(tables, ", ") }
+        fail .Usage("the SQL reads $names, but ${files.len()} files were given")
+    }
+    let free = files.to_vec()
+    if free.count({ file => file == "-" }) > 1 { fail .Usage("only one of the files can be standard input") }
+    let pairs: Vec<(str, str)> = []
+    let unmatched: Vec<str> = []
+    for table in tables {
+        if free.find_index({ file => table_name(file).eq_ignore_ascii_case(table) }) is .Some(at) {
+            pairs.push((table.clone(), free.try_remove(at) ?? ""))
+        } else {
+            unmatched.push(table.clone())
+        }
+    }
+    for i in 0..unmatched.len() { pairs.push((unmatched[i].clone(), free[i].clone())) }
+    pairs
+}
+
+priv fn table_name(file: str) -> str {
+    let path = std.path.OsPath.from_str(file)
+    if path.file_stem() is .Some(stem) { std.text.from_utf8_lossy(stem) } else { file.clone() }
+}

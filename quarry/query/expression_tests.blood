@@ -1,0 +1,80 @@
+namespace quarry
+
+test "unknown is resolved by a decisive operand" {
+    assert answer_over("n\n1\n0\n\n", "select n and null, n or null, not n from t")? == "expr1,expr2,expr3\n,1,0\n0,,1\n,,"
+}
+
+test "not binds after a comparison and before and" {
+    assert answer_over("n\n2\n3\n4\n5", "select n from t where not n=3 and n<4 or n=5")? == "n\n2\n5"
+    assert refusal_over("n\nx", "select n from t where n") == "expected integer, found text 'x'"
+    assert answer_over("n\nx", "select n from t where 1 or n")? == "n\nx"
+}
+
+test "integer operators follow the usual precedence" {
+    let sql = "select -(n+2)*3, n-2*3, n/2, n%2, n/0 from t"
+    assert answer_over("n\n-5\n\n", sql)? == "expr1,expr2,expr3,expr4,expr5\n9,-11,-2,-1,\n,,,,"
+}
+
+test "arithmetic refuses overflow and text" {
+    let top = "n\n9223372036854775807"
+    for e in ["n+1", "-n-2", "n*-2", "abs(-n-1)"] {
+        assert refusal_over(top, "select $e from t") == "integer overflow"
+    }
+    assert refusal_over(top, "select '1'+n from t") == "expected integer, found text '1'"
+    assert refusal_over("n\n1.5", "select sum(n) from t") == "expected integer, found text '1.5'"
+    let bottom = "n\n-9223372036854775808"
+    for e in ["-n", "abs(n)", "n/-1", "n-1"] {
+        assert refusal_over(bottom, "select $e from t") == "integer overflow"
+    }
+    assert answer_over(bottom, "select n from t where n = -9223372036854775808")? == bottom
+}
+
+test "like matches whole characters and folds ASCII" {
+    let s = "s\nÅland\nIsland\nÅLAND\n\n"
+    assert answer_over(s, "select s from t where s like '_land'")? == "s\nÅland\nÅLAND"
+    assert answer_over(s, "select s from t where s not like 'Å%'")? == "s\nIsland"
+    assert like("abaaab", "%a%aab")
+    assert like("", "%%")
+    assert !like("a", "_%_")
+    assert !like("å", "__")
+}
+
+test "in keeps unknown when a null could have matched" {
+    let s = "n\n2\n3\n\n\"2\""
+    assert answer_over(s, "select n in (null,1+1), n not in (2,3), n in () from t")? == "expr1,expr2,expr3\n1,0,0\n,0,0\n,,0\n,1,0"
+    assert answer_over(s, "select n from t where n not in (3,'2')")? == "n\n2"
+}
+
+test "between includes its ends and leaves and alone" {
+    assert answer_over("n\n0\n1\n2\n3\n4", "select n from t where n between 2-1 and 2+1 and n<>2")? == "n\n1\n3"
+    assert answer_over("n\n2\n3\n\n", "select n not between null and 2 as outside from t")? == "outside\n\n1\n"
+}
+
+test "case uses the first true branch and evaluates nothing else" {
+    let sql = "select case when n<0 then 'bad' when n<5 then 'small' else 'other' end as label from t"
+    assert answer_over("n\n-1\n2\n8\n\n", sql)? == "label\nbad\nsmall\nother\nother"
+    assert answer_over("n\n0", "select case when 1 then 2 else 'x'+1 end as n from t")? == "n\n2"
+}
+
+test "nullif removes sentinels and coalesce takes the first value" {
+    let sql = "select coalesce(nullif(n,-1), fallback, 0) as n from t"
+    assert answer_over("n,fallback\n-1,2\n3,4\n,", sql)? == "n\n2\n3\n0"
+    assert answer_over("n", "select coalesce(sum(n), 0, 'x'+1) as n from t")? == "n\n0"
+}
+
+test "functions check their arguments" {
+    for bad in [
+        ("coalesce(n)", "expected , at byte 17"),
+        ("nullif(n,0,1)", "expected ) at byte 17"),
+        ("coalesce(count(*),n)", "n is neither grouped nor aggregated"),
+        ("trim(1)", "expected text, found 1"),
+        ("foo(n)", "no such function: foo"),
+    ] {
+        assert refusal_over("n\n1", "select ${bad.0} from t") == bad.1
+    }
+}
+
+test "text functions count code points and fold ASCII case" {
+    let s = "s,n\n åBc🚗 ,-5\n,"
+    assert answer_over(s, "select upper(trim(s)), lower(s), length(s), abs(n) from t")? == "expr1,expr2,expr3,expr4\nåBC🚗, åbc🚗 ,6,5\n,,,"
+}

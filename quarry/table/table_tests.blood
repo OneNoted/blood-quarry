@@ -1,0 +1,91 @@
+namespace quarry
+
+test "schemas are checked when they are declared" {
+    for bad in [
+        ("create table t(x text, X any)", "column already exists: x"),
+        ("create table t(x money)", "no such type: money"),
+        ("create table t(x any); create table T(a any)", "table already exists: t"),
+        ("create table t(a integer primary key, b text primary key)", "a table has at most one primary key"),
+        ("create table t(\"\" any)", "expected a name at byte 47"),
+        ("create table t(x integer default '3')", "x holds integer, not text"),
+        ("create table t(x text default 1)", "x holds text, not integer"),
+        ("create table t(x any default 1 default 2)", "expected only one DEFAULT at byte 71"),
+        ("create table t(x integer default n)", "expected an integer at byte 65"),
+    ] {
+        assert refusal(bad.0) == bad.1
+    }
+}
+
+test "defaults fill what is left out, not what is null" {
+    let db = Database.new()
+    let schema = "create table t(a integer, b text default '2', c integer default -3 not null);"
+    let _ = db.run("$schema insert into t(a) values(1); insert into t values(2,null,default)", [])?
+    let copy = Database.from_bytes(db.to_bytes())?
+    let _ = copy.import_csv("t", "a\n3")?
+    let _ = copy.run("insert into t(a) select 4 from t limit 1", [])?
+    assert answer("${copy.to_sql()} select * from t")? == "a,b,c\n1,\"2\",-3\n2,,-3\n3,\"2\",-3\n4,\"2\",-3"
+}
+
+test "constraints cover the old rows and the whole new batch" {
+    let schema = "create table t(id integer primary key, name text not null, tag any unique); insert into t values(1,'one',null),(2,'two',null);"
+    for bad in [
+        ("(1,'x',9)", "t.id already has this value"),
+        ("(null,'x',1)", "t.id cannot be null"),
+        ("(3,null,1)", "t.name cannot be null"),
+        ("(3,4,1)", "t.name holds text, not integer"),
+        ("(3,'x',1),(4,'y',1)", "t.tag already has this value"),
+    ] {
+        assert refusal("$schema insert into t values ${bad.0}") == bad.1
+    }
+}
+
+test "a check accepts unknown and refuses false" {
+    let schema = "create table t(lo integer, hi integer check(hi>=lo)); insert into t values(1,2),(4,null);"
+    for bad in [
+        ("insert into t values(3,2)", "t.hi fails its CHECK"),
+        ("update t set lo=9", "t.hi fails its CHECK"),
+        ("alter table t drop column lo", "no such column: lo"),
+        ("alter table t rename column hi to high", "no such column: hi"),
+    ] {
+        assert refusal("$schema ${bad.0}") == bad.1
+    }
+    assert answer("$schema select * from t")? == "lo,hi\n1,2\n4,"
+}
+
+test "a check is understood before there are rows" {
+    for bad in [
+        ("sum(a)", "a CHECK cannot contain an aggregate"),
+        ("rank() over()", "a CHECK cannot contain a window function"),
+        ("b", "no such column: b"),
+        ("t.a", "no such column: t.a"),
+        ("a = ?", "a CHECK cannot contain a parameter"),
+    ] {
+        assert refusal("create table t(a integer check(${bad.0}))") == bad.1
+    }
+}
+
+test "references refuse orphans in both directions" {
+    for sql in ["delete from p", "insert into c values(2)", "update p set id=2", "begin; delete from p; commit"] {
+        assert refusal("$LINKS $sql") == "c.id refers to a value that is not in p.id"
+    }
+    assert refusal("$LINKS drop table p") == "no such table: p"
+    assert answer("$LINKS begin; insert into c values(2); insert into p values(2); commit; select * from c")? == "id\n1\n\n2"
+}
+
+test "references survive renames, files and dumps" {
+    let db = Database.new()
+    let _ = db.run("$LINKS alter table p rename to parent; alter table parent rename column id to key", [])?
+    let copy = Database.from_bytes(db.to_bytes())?
+    assert copy.to_bytes() == db.to_bytes()
+    let sql = copy.to_sql()
+    assert refusal("$sql delete from parent") == "c.id refers to a value that is not in parent.key"
+    assert answer("$sql select * from parent")? == "key\n1"
+}
+
+test "a reference needs a unique target of the same type" {
+    let child = "create table y(ref integer references x(id))"
+    assert refusal("create table x(id text unique); $child") == "y.ref holds integer, not text"
+    assert refusal("create table x(id integer); $child") == "x.id must be a primary key or unique to be referenced"
+    let tree = "create table tree(id integer primary key, parent integer references tree(id)); insert into tree values(2,1),(1,null)"
+    assert answer("$tree; select count(*) as n from tree")? == "n\n2"
+}

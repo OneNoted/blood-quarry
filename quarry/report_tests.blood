@@ -1,0 +1,34 @@
+namespace quarry
+
+test "listings include the indexes behind keys" {
+    let sql = "$PAIRS create index by_b on t(b);"
+    assert answer("$sql show tables")? == "table,columns,rows\nt,2,3"
+    assert answer("$sql show indexes")? == "table,column,index,kind\nt,a,,primary\nt,b,by_b,hash"
+    assert answer("$sql describe t")? == "column,type,required,unique,primary\na,integer,true,true,true\nb,integer,false,false,false"
+}
+
+test "listings quote names that need it" {
+    assert answer("create table \"a,b\"(\"1\" text unique); show indexes")? == "table,column,index,kind\n\"a,b\",\"1\",,unique"
+    assert refusal("describe missing") == "no such table: missing"
+}
+
+test "references and create statements follow a rename" {
+    let db = Database.new()
+    let sql = "$LINKS alter table p rename to \"master,t\";"
+    assert run_csv(mut db, "$sql show references")? == "table,column,parent,key\nc,id,\"master,t\",id"
+    let created = db.run("show create table c", [])?
+    let .Text(ddl) = created[0].rows[0][0] else { fail Error.Invalid("no text") }
+    assert run_csv(mut db, "drop table c; $ddl show references")? == "table,column,parent,key\nc,id,\"master,t\",id"
+}
+
+test "a dump rebuilds quoted names, checks and typed values" {
+    let db = Database.new()
+    let _ = db.run("$PAIRS create table \"a\"\"b\"(\"case\" text not null unique, n any); create index idx on t(b) using btree; create table empty(n text)", [])?
+    let _ = db.run("insert into \"a\"\"b\" values('O''Neil\nline',null),('','2'),('a;--b',-5)", [])?
+    let _ = db.run("create table u(\"c,d\" text check(\"c,d\" in ('a;b','it''s'))); insert into u values('a;b')", [])?
+    let copy = Database.new()
+    let _ = copy.run(db.to_sql(), [])?
+    assert copy.to_bytes() == db.to_bytes()
+    assert (try copy.run("insert into u values('x')", [])).is_err()
+    assert answer(Database.new().to_sql())? == ""
+}

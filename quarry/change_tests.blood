@@ -1,0 +1,102 @@
+namespace quarry
+
+test "inserts take expressions and an explicit column order" {
+    let sql = "create table t(a integer, b text, c any); insert into t(b,a) values ('a;b',2+3),('x',null); select * from t"
+    assert answer(sql)? == "a,b,c\n5,a;b,\n,x,"
+}
+
+test "a refused insert leaves nothing behind" {
+    let db = Database.new()
+    let _ = db.run("create table t(n integer)", [])?
+    for sql in ["values(1),('2')", "values(1,2)", "(n,n) values(1,2)", "values(n)", "values(sum(1))", "values(*)", "values(1) nonsense"] {
+        assert (try db.run("insert into t $sql", [])).is_err()
+        assert db.tables[0].rows.is_empty()
+    }
+}
+
+test "an insert from the same table reads it as it was" {
+    let sql = "$PAIRS insert into t(b,a) select a,a+3 from t where b is not null;"
+    assert answer("$sql select * from t where a>3")? == "a,b\n4,1\n5,2"
+}
+
+test "an insert from a query checks its shape even without rows" {
+    assert refusal("$PAIRS insert into t select a from t limit 0") == "the query returns 1 columns for 2 targets"
+    assert refusal("$PAIRS insert into t select * from t") == "t.a already has this value"
+    assert refusal("$PAIRS insert into t select a+3,'x' from t") == "t.b holds integer, not text"
+}
+
+test "assignments read the old row and delete ignores unknown" {
+    assert answer("$PAIRS update t set a=b,b=a where b is not null; delete from t where b=1; select * from t")? == "a,b\n1,2\n3,"
+    assert answer("$PAIRS delete from t; select * from t")? == "a,b"
+}
+
+test "a refused update leaves the table alone" {
+    let db = Database.new()
+    let _ = db.run(PAIRS, [])?
+    for sql in ["update t set a=0", "update t set b='x'", "update t set b=1,b=2", "delete from t where count(*)>0"] {
+        assert (try db.run(sql, [])).is_err()
+        assert run_csv(mut db, "select * from t")? == "a,b\n1,2\n2,1\n3,"
+    }
+}
+
+test "a table made from a query is independent of its source" {
+    let sql = "$PAIRS create table report as select b,count(*) as n from t group by b; delete from t;"
+    assert answer("$sql select report.n,b from report order by b")? == "n,b\n1,\n1,1\n1,2"
+    assert refusal("$PAIRS create table x as select a,a from t") == "column already exists: a"
+    let loose = "$PAIRS create table x as select * from t limit 0; insert into x values(null,'ok');"
+    assert answer("$loose select * from x")? == "a,b\n,ok"
+}
+
+test "renames keep indexes and a dropped table comes back" {
+    let sql = "$PAIRS create index idx on t(b); alter table t rename to u; alter table u rename column b to num;"
+    assert answer("$sql begin; drop table u; rollback; select u.a from u where num=1")? == "a\n2"
+    assert answer("$sql drop table u; show indexes")? == "table,column,index,kind"
+}
+
+test "a new column is filled and a dropped one moves the indexes" {
+    let sql = "$PAIRS alter table t add column c integer default 4 not null; create index idx on t(c) using btree;"
+    let action = "alter table t drop column b; update t set c=6 where a=1;"
+    assert answer("$sql $action select * from t where c>4")? == "a,c\n1,6"
+    assert answer("$sql begin; $action rollback; select * from t where a=1")? == "a,b,c\n1,2,4"
+}
+
+test "schema changes are checked against the rows" {
+    for bad in [
+        ("alter table t add c text not null", "t.c cannot be null"),
+        ("alter table t add c integer default 4 unique", "t.c already has this value"),
+        ("alter table t drop column a", "a has an index: drop that first"),
+        ("alter table t add A text", "column already exists: a"),
+        ("alter table t rename column a to B", "column already exists: b"),
+        ("create table y(a any); alter table t rename to y", "table already exists: y"),
+        ("create table y(a any); alter table y drop column a", "a table keeps at least one column"),
+        ("alter table t alter column b set not null", "t.b cannot be null"),
+        ("alter table t alter column a drop not null", "a primary key is always NOT NULL"),
+        ("drop table z", "no such table: z"),
+    ] {
+        assert refusal("$PAIRS ${bad.0}") == bad.1
+    }
+}
+
+test "a new default counts from the next insert" {
+    let sql = "$PAIRS alter table t alter column b set default 9; insert into t(a) values(4);"
+    let drop = "alter table t alter column b drop default; insert into t(a) values(5);"
+    assert answer("$sql $drop select * from t where a>=3")? == "a,b\n3,\n4,9\n5,"
+}
+
+test "not null can be added and taken away" {
+    let sql = "$PAIRS update t set b=0 where b is null; alter table t alter column b set not null;"
+    assert refusal("$sql insert into t(a) values(4)") == "t.b cannot be null"
+    assert answer("$sql alter table t alter column b drop not null; insert into t(a) values(4)")? == ""
+}
+
+test "index names are unique and a column has one index" {
+    for bad in [
+        ("create index x on t(a)", "index already exists: primary a"),
+        ("drop index x", "no such index: x"),
+        ("create index x on t(c)", "no such column: c"),
+        ("create index x on t(b); create index y on t(b)", "index already exists: x"),
+        ("create index x on t(b); create table u(n any); create index X on u(n)", "index already exists: x"),
+    ] {
+        assert refusal("$PAIRS ${bad.0}") == bad.1
+    }
+}

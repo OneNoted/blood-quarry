@@ -1,0 +1,93 @@
+namespace quarry
+
+test "only canonical integers are numbers" {
+    assert Value.from_cell("-27") == .Integer(-27)
+    assert Value.from_cell("0") == .Integer(0)
+    assert Value.from_cell("9223372036854775807") == .Integer(std.i64.MAX)
+    assert Value.from_cell("-9223372036854775808") == .Integer(std.i64.MIN)
+    assert Value.from_cell("") == .Null
+    for text in ["00", "-0", "1.5", "+5", "9223372036854775808", " 3", "-", "1e3"] {
+        assert Value.from_cell(text) == .Text(text.clone())
+    }
+    assert Value.from_quoted_cell("\"5\"") == .Text("5")
+    assert Value.from_quoted_cell("\"\"") == .Text("")
+    assert Value.from_quoted_cell("it's \"5\"") == .Text("it's \"5\"")
+}
+
+test "a file comes back as it was read" {
+    let csv = "a,b,c,d\n,\"\",\"2\",2\n\"x,\"\"y\"\"\",\"å\nb\",two words,-1"
+    assert answer_over(csv, "select * from t")? == csv
+}
+
+test "normalizing keeps quotes and fixes line ends" {
+    assert normalize_csv("a,b,\r\n\"x,\"\"y\"\"\",\"å\nb\",")? == "a,b,\n\"x,\"\"y\"\"\",\"å\nb\",\n"
+    assert normalize_csv("")? == ""
+    assert normalize_csv("\n")? == "\n"
+}
+
+test "a damaged file is refused with its line" {
+    for bad in [
+        ("a\n\"abc", "t: unclosed quote on line 2"),
+        ("ab\"c", "t: quote inside an unquoted field on line 1"),
+        ("\"a\"b", "t: text after a closing quote on line 1"),
+        ("", "t: the first line must name the columns"),
+        ("a,A", "column already exists: A"),
+        ("a,", "a column needs a name"),
+        ("x\n1,2", "t: record 2 has 2 fields, expected 1"),
+        ("a,b\n1", "t: record 2 has 1 fields, expected 2"),
+    ] {
+        assert refusal_over(bad.0, "select * from t") == bad.1
+    }
+}
+
+test "a byte order mark is not part of the first name" {
+    assert answer_over("\u{feff}id,n\n1,2", "select id from t")? == "id\n1"
+}
+
+test "a profile counts what each column holds" {
+    assert profile_csv("t", "name,n\na,2\nb,\nc,\"5\"")?.to_csv() == "column,integers,text,nulls\nname,0,3,0\nn,1,1,1\n"
+}
+
+test "an import creates a table and then appends by column name" {
+    let db = Database.new()
+    assert db.import_csv("people", "ID,Name,City\n1,Mia,Oslo")? == 1
+    assert db.import_csv("PEOPLE", "name,id\nSam,2")? == 1
+    assert run_csv(mut db, "select * from people")? == "ID,Name,City\n1,Mia,Oslo\n2,Sam,"
+}
+
+test "an import respects declared columns" {
+    let db = Database.new()
+    let _ = db.run(PAIRS, [])?
+    for csv in ["a\n4\n2", "b\n4", "a\n\"4\"", "a,c\n4,5"] {
+        assert (try db.import_csv("t", csv)).is_err()
+        assert db.tables[0].rows.len() == 3
+    }
+    assert db.import_csv("t", "a\n4")? == 1
+    assert run_csv(mut db, "select * from t where a=4")? == "a,b\n4,"
+}
+
+test "json keeps null, numbers, empty text and escapes" {
+    let result = ResultSet { columns: ["a", "b"], rows: [[.Integer(1), .Null], [.Text("1"), .Text("å\n\\\"\t")]] }
+    assert result.to_json()? == "[{\"a\":1,\"b\":null},{\"a\":\"1\",\"b\":\"å\\n\\\\\\\"\\t\"}]\n"
+    assert result.to_json_lines()? == "{\"a\":1,\"b\":null}\n{\"a\":\"1\",\"b\":\"å\\n\\\\\\\"\\t\"}\n"
+    let empty = ResultSet { columns: ["a"], rows: [] }
+    assert empty.to_json()? == "[]\n" && empty.to_json_lines()? == ""
+}
+
+test "json refuses two columns of one name even without rows" {
+    let result = ResultSet { columns: ["a", "a"], rows: [] }
+    assert (try result.to_json()).is_err()
+}
+
+test "a value survives JSON" {
+    for value in [Value.Null, Value.Integer(-7), Value.Text("å\"\n"), Value.Text("7")] {
+        assert std.json.decode<Value>(std.json.encode(value))? == value
+    }
+    assert (try std.json.decode<Value>("1.5")).is_err()
+}
+
+test "text lines columns up and puts integers on the right" {
+    let result = ResultSet { columns: ["name", "n"], rows: [[.Text("Åsa"), .Integer(5)], [.Text("Bo\nB"), .Integer(-120)], [.Null, .Null]] }
+    assert result.to_text() == "name      n\n─────  ────\nÅsa       5\nBo\\nB  -120\nnull   null\n"
+    assert ResultSet { columns: ["a", "long"], rows: [] }.to_text() == "a  long\n─  ────\n"
+}

@@ -1,0 +1,88 @@
+namespace quarry
+
+test "tokens keep quoted names, literal text and their positions" {
+    let found = lex("SeLect \"Unit Price\", 'It''s å' -- why\n FROM t")?
+    assert found.len() == 7
+    assert found[0].token == .Word("select")
+    assert found[1].token == .Name("Unit Price") && found[1].at == 7
+    assert found[3].token == .Text("It's å")
+    assert found[4].token == .Word("from")
+    assert found[6].token == .End
+}
+
+test "operators take the longest match" {
+    let found = lex("a1<=2 <> 3!=4 >= 5")?
+    assert found.len() == 10
+    assert found[1].token == .Symbol("<=") && found[5].token == .Symbol("!=")
+}
+
+test "syntax errors say what was expected and where" {
+    for bad in [
+        ("!", "expected SQL at byte 0"),
+        ("select é from t", "expected SQL at byte 7"),
+        ("select 'abc", "expected a closing quote for the one at byte 7"),
+        ("sel", "expected a statement at byte 0"),
+        ("select", "expected an expression at byte 6"),
+        ("select a, from t", "expected an expression at byte 10"),
+        ("select * as x from t", "expected from at byte 9"),
+        ("select * from t limit -1", "expected a whole number at byte 22"),
+        ("select * from t limit 18446744073709551616", "expected a smaller number at byte 22"),
+        ("select a from t select b from t", "expected ; at byte 16"),
+        ("select 9223372036854775808 from t", "expected a smaller integer at byte 7"),
+        ("select a from t order by a nulls", "expected last at byte 32"),
+        ("select rank() from t", "expected over at byte 14"),
+        ("select a not 1 from t", "expected IN, BETWEEN or LIKE at byte 13"),
+    ] {
+        assert refusal_to_parse(bad.0) == bad.1
+    }
+}
+
+priv fn refusal_to_parse(sql: str) -> str {
+    try {
+        let _ = Script.parse(sql)?
+        "accepted"
+    } catch { error => error.message() }
+}
+
+test "an error points at the line it is about" {
+    let sql = "select a\nfrom t wher a = 1"
+    let shown = try {
+        let _ = Script.parse(sql)?
+        ""
+    } catch { error => error.explain(sql) }
+    assert shown == "line 2: expected ;\n  from t wher a = 1\n              ^"
+}
+
+test "a query keeps qualified names, aliases and a zero limit" {
+    let script = Script.parse("SELECT t.*, t.\"Unit Price\" AS price, id FROM t LIMIT 0;")?
+    let .Query(query) = script.statements[0] else { fail Error.Invalid("not a query") }
+    assert query.body.limit == .Some(0)
+    let select = query.body.first
+    assert select.from.table == "t" && select.items.len() == 3
+    assert select.items[0] is .AllOf("t")
+    assert select.items[1] is .Expr { value: .Column(name), alias: .Some("price") } && name.text() == "t.Unit Price"
+    assert select.items[2] is .Expr { value: .Column(name), alias: .None } && name.text() == "id"
+}
+
+test "AS can be left out" {
+    assert answer("$PAIRS select x.a n, count(*) \"how many\" from t x left join t y on x.a = y.b group by x.a limit 1")? == "n,how many\n1,1"
+}
+
+test "nesting is bounded in every direction" {
+    let chain = "select n"
+    for _ in 0..300 { chain.push("+1") }
+    assert refusal_to_parse("$chain from t") == "the expression is nested too deeply"
+    let open = "(".repeat(300)
+    assert refusal_to_parse("select ${open}1") == "the expression is nested too deeply"
+    let minus = "- ".repeat(300)
+    assert refusal_to_parse("select ${minus}n from t") == "the expression is nested too deeply"
+    assert refusal_to_parse("select n${"+1".repeat(150)} from t") == "accepted"
+}
+
+test "a script knows the tables it reads and does not create" {
+    let sql = "with x as (select * from a) select * from x join B on x.i = B.i; create table c(n any); insert into c select n from d; select * from b union select * from e"
+    let expected: Vec<str> = ["a", "b", "d", "e"]
+    assert Script.parse(sql)?.tables() == expected
+    assert Script.parse("select 1 from a; explain select 1 from b; show tables")?.is_read_only()
+    assert !Script.parse("select 1 from a; delete from a")?.is_read_only()
+}

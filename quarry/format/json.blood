@@ -1,0 +1,46 @@
+namespace quarry
+
+pub fn ResultSet.to_json(r: ResultSet) -> str fails { Error } {
+    let out = std.bytes.Bytes.new()
+    let keys = r.json_keys()?
+    out.push_byte('[')
+    for i in 0..r.rows.len() {
+        if i > 0 { out.push_byte(',') }
+        push_object(mut out, keys, r.rows[i])
+    }
+    out.push_str("]\n")
+    out.to_str() ?? ""
+}
+
+pub fn ResultSet.to_json_lines(r: ResultSet) -> str fails { Error } {
+    let out = std.bytes.Bytes.new()
+    let keys = r.json_keys()?
+    for row in r.rows {
+        push_object(mut out, keys, row)
+        out.push_byte('\n')
+    }
+    out.to_str() ?? ""
+}
+
+priv fn ResultSet.json_keys(r: ResultSet) -> Vec<str> fails { Error } {
+    let seen: Set<str> = Set.new()
+    for column in r.columns {
+        if !seen.insert(column.clone()) { fail .Invalid("two columns are called $column: JSON needs an alias for one of them") }
+    }
+    [std.json.encode(column) for column in r.columns]
+}
+
+priv fn push_object(mut out: std.bytes.Bytes, keys: [str], row: [Value]) {
+    out.push_byte('{')
+    for i in 0..keys.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_str(keys[i])
+        out.push_byte(':')
+        match row[i] {
+            .Null => out.push_str("null"),
+            .Integer(n) => out.push_i64(n),
+            .Text(text) => std.json.push_str(mut out, text),
+        }
+    }
+    out.push_byte('}')
+}

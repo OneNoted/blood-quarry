@@ -1,0 +1,56 @@
+namespace quarry
+
+priv fn sample() -> Database fails { Error } {
+    let db = Database.new()
+    let _ = db.run("$PAIRS create table \"a,b\"(s text unique); insert into \"a,b\" values('1'),(''),('x\ny'),(null); create index by_b on t(b) using btree", [])?
+    db
+}
+
+test "a snapshot keeps constraints, indexes and types" {
+    let db = sample()?
+    let copy = Database.from_snapshot(db.to_snapshot())?
+    assert copy.to_snapshot() == db.to_snapshot()
+    assert (try copy.run("insert into t values(1,1)", [])).is_err()
+    assert run_csv(mut copy, "select * from \"a,b\"")? == "s\n\"1\"\n\"\"\n\"x\ny\"\n"
+    assert run_csv(mut copy, "explain select * from t where b>=1")?.contains("range,t by_b")
+}
+
+test "damaged records are refused" {
+    let good = sample()?.to_snapshot()
+    for bad in [
+        "", "quarry,1\n", good.replace("row,1,2", "row,2,2"), good.replace("row,1,2\n", ""), good.replace("integer", "bad"),
+        good.replace("end,2", "end,0"), good[..good.len() - 1].clone(), "$good\n", good.replace("true,true,true", "false,true,true"),
+        good.replace("quarry,1", "quarry,2"), good.replace(",2,3\n", ",2,99999999999\n"),
+    ] {
+        assert (try Database.from_snapshot(bad)).is_err()
+    }
+}
+
+test "pages are Adler-32 checked and count from the start of the file" {
+    let text = "Wikipedia"
+    let pages = split_pages(text, 10)
+    assert pages.len() == 1 && pages[0].at == 10 && pages[0].checksum == 300286872
+    let long = "${"a".repeat(PAGE_SIZE - 1)}åsecond"
+    let file = seal(long)
+    assert open_pages(file)? == long
+    let text = std.text.from_utf8_slice(file)?
+    for bad in [
+        ("damaged database: page 2 does not match its checksum", text.replace("second", "broken")),
+        ("damaged database: page 1 does not match its checksum", text.replace("aaaa", "aaab")),
+        ("damaged database: the file is cut short or too long", text[..text.len() - 1].clone()),
+        ("damaged database: the page list has no end", "quarry-pages,1,4096,3,5"),
+    ] {
+        let message = try { open_pages(bad.1)? } catch { error => error.message() }
+        assert message == bad.0
+    }
+}
+
+test "integrity reads the records after the bytes" {
+    let snapshot = sample()?.to_snapshot()
+    let file = seal(snapshot)
+    let checked = Integrity.check(file)?
+    assert checked.layout is .Paged && checked.tables == 2 && checked.rows == 7 && checked.indexes == 3
+    assert checked.page_list().to_csv().contains("1,${file.len() - snapshot.len()},${snapshot.len()},")
+    assert Integrity.check(snapshot)?.layout is .Bare
+    assert (try Integrity.check(seal(snapshot.replace("row,2,1", "row,1,1")))).is_err()
+}

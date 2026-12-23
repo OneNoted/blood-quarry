@@ -1,0 +1,47 @@
+namespace quarry
+
+priv fn paired(sql: str, left: str, right: str) -> str fails { Error } {
+    let db = Database.new()
+    let _ = db.import_csv("a", left)?
+    let _ = db.import_csv("b", right)?
+    run_csv(mut db, sql)?
+}
+
+test "a join ignores null, separates types and keeps the order of duplicates" {
+    let sql = "select a.*,b.name from a inner join b on b.id=a.id"
+    assert paired(sql, "id\n1\n\n\"1\"\n1", "id,name\n1,x\n1,y\n,z")? == "id,name\n1,x\n1,y\n1,x\n1,y"
+}
+
+test "joins are checked even without rows" {
+    let schema = "create table a(id any); create table b(id any);"
+    for bad in [
+        ("select id from a join b on a.id=b.id", "ambiguous column: id"),
+        ("select * from a join b on a.id=a.id", "ON must compare a column from each side of the JOIN"),
+        ("select * from a join a on a.id=a.id", "table already exists: a"),
+        ("select a.id from a as s", "no such column: a.id"),
+    ] {
+        assert refusal("$schema ${bad.0}") == bad.1
+    }
+}
+
+test "a left join counts matches and keeps null keys" {
+    let sql = "select a.id,count(b.id) as matches from a left outer join b on a.id=b.id group by a.id"
+    assert paired(sql, "id\n1\n2\n\n", "id\n1\n1\n\n")? == "id,matches\n1,2\n2,0\n,0"
+}
+
+test "a left join with is null finds rows without a match" {
+    let sql = "select a.* from a left join b on a.id=b.id where b.id is null"
+    assert paired(sql, "id\n1\n2", "id")? == "id\n1\n2"
+}
+
+test "a self join uses the stored key" {
+    let sql = "select child.a,parent.b from t as child left join t as parent on child.b=parent.a"
+    assert answer("$PAIRS $sql")? == "a,b\n1,1\n2,2\n3,"
+    assert answer("$PAIRS explain $sql")?.contains("left join,parent primary a")
+    assert answer("$PAIRS select s.* from t as s where s.a=1")? == "a,b\n1,2"
+}
+
+test "a join sees keys that have changed" {
+    let sql = "$PAIRS create table r(id integer primary key); insert into r values(2); update r set id=3;"
+    assert answer("$sql select t.a from t join r on t.a=r.id")? == "a\n3"
+}

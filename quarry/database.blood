@@ -1,0 +1,98 @@
+namespace quarry
+
+pub struct Database { tables: Vec<Table> }
+
+@derive(std.Json)
+pub struct ResultSet { pub columns: Vec<str>, pub rows: Vec<Vec<Value>> }
+
+pub fn Database.new() -> Database { Database { tables: [] } }
+
+pub fn Database.run(mut db: Database, sql: str, parameters: [Value]) -> Vec<ResultSet> fails { Error } {
+    db.execute(Script.parse(sql)?, parameters)?
+}
+
+pub fn Database.answer(db: Database, script: Script, parameters: [Value]) -> Vec<ResultSet> fails { Error } {
+    if !script.is_read_only() { fail .Invalid("this script changes the database") }
+    script.check_parameters(parameters)?
+    [db.answer_one(statement, parameters)? for statement in script.statements]
+}
+
+pub fn Database.execute(mut db: Database, script: Script, parameters: [Value]) -> Vec<ResultSet> fails { Error } {
+    if script.is_read_only() { return db.answer(script, parameters)? }
+    script.check_parameters(parameters)?
+    let session = Session { database: db.clone(), points: [] }
+    let answers: Vec<ResultSet> = []
+    for statement in script.statements {
+        if statement.is_read_only() {
+            answers.push(session.database.answer_one(statement, parameters)?)
+        } else {
+            session.apply(statement, parameters)?
+        }
+    }
+    if session.points.len() > 0 { fail .Invalid("the script ends inside a transaction: COMMIT or ROLLBACK is missing") }
+    db = session.database
+    answers
+}
+
+priv fn Script.check_parameters(s: Script, given: [Value]) fails { Error } {
+    if s.parameters != given.len() { fail .Parameters { needed: s.parameters, given: given.len() } }
+}
+
+pub fn Database.import_csv(mut db: Database, table: str, text: str) -> u64 fails { Error } {
+    let incoming = Table.from_csv(table, text)?
+    let count = incoming.rows.len()
+    if db.position(table) is .None {
+        db.create(incoming)?
+        return count
+    }
+    db.append(table, ResultSet { columns: [c.name.clone() for c in incoming.columns], rows: incoming.rows })?
+}
+
+pub fn Database.append(mut db: Database, table: str, rows: ResultSet) -> u64 fails { Error } {
+    let at = db.locate(table)?
+    let grown = db.clone()
+    let targets = grown.tables[at].targets(rows.columns)?
+    grown.tables[at].insert(targets, rows.rows.clone())?
+    grown.check_references()?
+    db = grown
+    rows.rows.len()
+}
+
+fn Database.position(db: Database, table: str) -> Option<u64> { db.tables.find_index { t => t.name.eq_ignore_ascii_case(table) } }
+
+fn Database.locate(db: Database, table: str) -> u64 fails { Error } {
+    db.position(table) ?? fail .Missing { kind: .Table, name: table.clone() }
+}
+
+fn Database.create(mut db: Database, move table: Table) fails { Error } {
+    if db.position(table.name) is .Some(_) { fail .Taken { kind: .Table, name: table.name.clone() } }
+    table.check_definition()?
+    table.check_and_index(0)?
+    db.tables.push(table)
+}
+
+fn Database.check_references(db: Database) fails { Error } {
+    for table in db.tables {
+        for i in 0..table.columns.len() {
+            let column = table.columns[i]
+            let .Some(link) = column.parent else { continue }
+            let parent = db.tables[db.locate(link.table)?]
+            let slot = parent.column(link.column)?
+            let key = parent.columns[slot]
+            let index = parent.index_on(slot)
+            if key.key is .None || index is .None {
+                fail .Invalid("${link.table}.${key.name} must be a primary key or unique to be referenced")
+            }
+            if column.kind != key.kind && !(column.kind is .Any) && !(key.kind is .Any) {
+                fail .Refused { column: "${table.name}.${column.name}", reason: .Type { needed: column.kind, found: key.kind } }
+            }
+            if index is .Some(index) {
+                for row in table.rows {
+                    if !(row[i] is .Null) && !parent.indexes[index].contains(row[i], parent.rows) {
+                        fail table.refuse(i, .Orphan("${link.table}.${key.name}"))
+                    }
+                }
+            }
+        }
+    }
+}

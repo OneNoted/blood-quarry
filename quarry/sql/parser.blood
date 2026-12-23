@@ -1,0 +1,402 @@
+namespace quarry
+
+struct Parser { lexemes: Vec<Lexeme>, next: u64 = 0, parameters: u64 = 0 }
+
+pub fn Script.parse(sql: str) -> Script fails { Error } {
+    let p = Parser { lexemes: lex(sql)? }
+    let statements: Vec<Statement> = []
+    while !p.is_done() {
+        if p.take(";") { continue }
+        statements.push(p.statement()?)
+        if !p.is_done() { p.expect(";")? }
+    }
+    Script { statements, parameters: p.parameters }
+}
+
+fn Parser.is_done(p: Parser) -> bool { p.lexemes[p.next].token is .End }
+
+fn Parser.sees(p: Parser, word: str) -> bool {
+    match p.lexemes[p.next].token {
+        .Word(text) | .Symbol(text) => text == word,
+        _ => false,
+    }
+}
+
+fn Parser.take(mut p: Parser, word: str) -> bool {
+    let found = p.sees(word)
+    if found { p.next += 1 }
+    found
+}
+
+fn Parser.expected(p: Parser, what: str) -> Error {
+    .Syntax { expected: what.clone(), at: p.lexemes[p.next].at }
+}
+
+fn Parser.expect(mut p: Parser, word: str) fails { Error } {
+    if !p.take(word) { fail p.expected(word) }
+}
+
+fn Parser.expect_all(mut p: Parser, words: [str]) fails { Error } {
+    for word in words { p.expect(word)? }
+}
+
+fn Parser.name(mut p: Parser) -> str fails { Error } {
+    let name = match p.lexemes[p.next].token {
+        .Word(text) | .Name(text) => text.clone(),
+        _ => "",
+    }
+    if name.is_empty() { fail p.expected("a name") }
+    p.next += 1
+    name
+}
+
+fn Parser.natural(mut p: Parser) -> u64 fails { Error } {
+    if !(p.lexemes[p.next].token is .Number(_)) { fail p.expected("a whole number") }
+    let text = if p.lexemes[p.next].token is .Number(digits) { digits.clone() } else { "" }
+    let n = std.num.parse_u64(text) ?? fail p.expected("a smaller number")
+    p.next += 1
+    n
+}
+
+fn Parser.integer(mut p: Parser, negative: bool) -> i64 fails { Error } {
+    let text = if p.lexemes[p.next].token is .Number(digits) { digits.clone() } else { "" }
+    if text.is_empty() { fail p.expected("an integer") }
+    let n = std.num.parse_i64(if negative { "-$text" } else { text }) ?? fail p.expected("a smaller integer")
+    p.next += 1
+    n
+}
+
+fn Parser.list<T>(mut p: Parser, item: (mut Parser) -> T fails E) -> Vec<T> fails E {
+    let items: Vec<T> = [item(mut p)?]
+    while p.take(",") { items.push(item(mut p)?) }
+    items
+}
+
+fn Parser.column_name(mut p: Parser) -> Name fails { Error } {
+    let first = p.name()?
+    if p.take(".") { Name { table: .Some(first), column: p.name()? } } else { Name { table: .None, column: first } }
+}
+
+fn Parser.statement(mut p: Parser) -> Statement fails { Error } {
+    if p.sees("select") || p.sees("with") { return .Query(p.query()?) }
+    if p.take("explain") {
+        let analyze = p.take("analyze")
+        return .Explain { query: p.compound()?, analyze }
+    }
+    if p.take("show") { return p.show()? }
+    if p.take("describe") { return .Describe(p.name()?) }
+    if p.take("create") { return p.create()? }
+    if p.take("drop") {
+        if p.take("table") { return .DropTable(p.name()?) }
+        p.expect("index")?
+        return .DropIndex(p.name()?)
+    }
+    if p.take("alter") { return p.alter()? }
+    if p.take("insert") { return p.insert()? }
+    if p.take("update") {
+        let table = p.name()?
+        p.expect("set")?
+        let changes = p.list { p =>
+            let column = p.name()?
+            p.expect("=")?
+            Assignment { column, value: p.expression()? }
+        }?
+        return .Update { table, changes, filter: p.clause("where")? }
+    }
+    if p.take("delete") {
+        p.expect("from")?
+        let table = p.name()?
+        return .Delete { table, filter: p.clause("where")? }
+    }
+    p.transaction()?
+}
+
+fn Parser.transaction(mut p: Parser) -> Statement fails { Error } {
+    if p.take("begin") {
+        let _ = p.take("transaction")
+        return .Begin
+    }
+    if p.take("commit") { return .Commit }
+    if p.take("savepoint") { return .Savepoint(p.name()?) }
+    if p.take("release") {
+        let _ = p.take("savepoint")
+        return .Release(p.name()?)
+    }
+    if p.take("rollback") {
+        if !p.take("to") { return .Rollback }
+        let _ = p.take("savepoint")
+        return .RollbackTo(p.name()?)
+    }
+    fail p.expected("a statement")
+}
+
+fn Parser.show(mut p: Parser) -> Statement fails { Error } {
+    if p.take("tables") { return .ShowTables }
+    if p.take("indexes") { return .ShowIndexes }
+    if p.take("references") { return .ShowReferences }
+    if !p.take("create") { fail p.expected("TABLES, INDEXES, REFERENCES or CREATE TABLE") }
+    p.expect("table")?
+    .ShowCreate(p.name()?)
+}
+
+fn Parser.create(mut p: Parser) -> Statement fails { Error } {
+    if p.take("index") {
+        let name = p.name()?
+        p.expect("on")?
+        let table = p.name()?
+        p.expect("(")?
+        let column = p.name()?
+        p.expect(")")?
+        return .CreateIndex { name, table, column, method: p.index_method()? }
+    }
+    p.expect("table")?
+    let name = p.name()?
+    if p.take("as") { return .CreateTableAs { name, query: p.query()? } }
+    p.expect("(")?
+    let columns = p.list { p => p.column()? }?
+    p.expect(")")?
+    .CreateTable { name, columns }
+}
+
+fn Parser.index_method(mut p: Parser) -> Method fails { Error } {
+    if !p.take("using") || p.take("hash") { return .Hash }
+    if !p.take("btree") { fail p.expected("HASH or BTREE") }
+    .BTree
+}
+
+fn Parser.column(mut p: Parser) -> Column fails { Error } {
+    let column = Column { name: p.name()?, kind: Type.from_name(p.name()?)? }
+    loop {
+        if p.take("primary") {
+            p.expect("key")?
+            column.key = .Primary
+            column.required = true
+        } else if p.take("unique") {
+            if column.key is .None { column.key = .Unique }
+        } else if p.take("not") {
+            p.expect("null")?
+            column.required = true
+        } else if p.take("check") {
+            if column.check is .Some(_) { fail p.expected("only one CHECK") }
+            column.check = .Some(p.check()?)
+        } else if p.take("references") {
+            if column.parent is .Some(_) { fail p.expected("only one REFERENCES") }
+            let table = p.name()?
+            p.expect("(")?
+            column.parent = .Some(Reference { table, column: p.name()? })
+            p.expect(")")?
+        } else if p.take("default") {
+            if column.fallback is .Some(_) { fail p.expected("only one DEFAULT") }
+            column.fallback = .Some(p.constant()?)
+        } else {
+            return column
+        }
+    }
+}
+
+fn Parser.constant(mut p: Parser) -> Value fails { Error } {
+    if p.take("null") { return .Null }
+    if p.lexemes[p.next].token is .Text(text) {
+        let value: Value = .Text(text.clone())
+        p.next += 1
+        return value
+    }
+    let negative = p.take("-")
+    .Integer(p.integer(negative)?)
+}
+
+fn Parser.check(mut p: Parser) -> Check fails { Error } {
+    p.expect("(")?
+    let start = p.next
+    let parameters = p.parameters
+    let rule = p.expression()?
+    if p.parameters != parameters { fail .Invalid("a CHECK cannot contain a parameter") }
+    let sql = std.bytes.Bytes.new()
+    for i in start..p.next {
+        if i > start { sql.push_byte(' ') }
+        p.lexemes[i].token.push_sql(mut sql)
+    }
+    p.expect(")")?
+    Check { sql: sql.to_str() ?? "", rule }
+}
+
+pub fn Check.parse(sql: str) -> Check fails { Error } {
+    let p = Parser { lexemes: lex("($sql)")? }
+    let check = p.check()?
+    if p.is_done() { check } else { fail p.expected("the end of the CHECK") }
+}
+
+fn Parser.alter(mut p: Parser) -> Statement fails { Error } {
+    p.expect("table")?
+    let table = p.name()?
+    .Alter { table, change: p.change()? }
+}
+
+fn Parser.change(mut p: Parser) -> Change fails { Error } {
+    if p.take("add") {
+        let _ = p.take("column")
+        return .Add(p.column()?)
+    }
+    if p.take("drop") {
+        p.expect("column")?
+        return .Drop(p.name()?)
+    }
+    if p.take("rename") {
+        if p.take("to") { return .RenameTable(p.name()?) }
+        p.expect("column")?
+        let from = p.name()?
+        p.expect("to")?
+        return .Rename { from, to: p.name()? }
+    }
+    p.expect_all(["alter", "column"])?
+    let column = p.name()?
+    let set = p.take("set")
+    if !set { p.expect("drop")? }
+    if p.take("default") {
+        return .SetDefault { column, value: if set { .Some(p.constant()?) } else { .None } }
+    }
+    p.expect_all(["not", "null"])?
+    .SetRequired { column, required: set }
+}
+
+fn Parser.insert(mut p: Parser) -> Statement fails { Error } {
+    p.expect("into")?
+    let table = p.name()?
+    let columns: Option<Vec<str>> = .None
+    if p.take("(") {
+        columns = .Some(p.list { p => p.name()? }?)
+        p.expect(")")?
+    }
+    if !p.take("values") { return .Insert { table, columns, source: .Query(p.query()?) } }
+    let rows = p.list { p =>
+        p.expect("(")?
+        let row = p.list { p => p.inserted()? }?
+        p.expect(")")?
+        row
+    }?
+    .Insert { table, columns, source: .Values(rows) }
+}
+
+fn Parser.inserted(mut p: Parser) -> Option<Expr> fails { Error } {
+    if p.take("default") { .None } else { .Some(p.expression()?) }
+}
+
+fn Parser.query(mut p: Parser) -> Query fails { Error } {
+    let common: Vec<Common> = []
+    if p.take("with") {
+        common = p.list { p =>
+            let name = p.name()?
+            p.expect_all(["as", "("])?
+            let query = p.compound()?
+            p.expect(")")?
+            Common { name, query }
+        }?
+    }
+    Query { common, body: p.compound()? }
+}
+
+fn Parser.compound(mut p: Parser) -> Compound fails { Error } {
+    let first = p.select()?
+    let rest: Vec<Branch> = []
+    while p.set_operator() is .Some(operator) { rest.push(Branch { operator, select: p.select()? }) }
+    let order: Vec<OrderKey> = if p.take("order") { p.order_keys()? } else { [] }
+    let limit: Option<u64> = if p.take("limit") { .Some(p.natural()?) } else { .None }
+    let offset: u64 = if limit is .Some(_) && p.take("offset") { p.natural()? } else { 0 }
+    Compound { first, rest, order, limit, offset }
+}
+
+fn Parser.set_operator(mut p: Parser) -> Option<SetOperator> {
+    if p.take("intersect") { return .Some(.Intersect) }
+    if p.take("except") { return .Some(.Except) }
+    if !p.take("union") { return .None }
+    .Some(if p.take("all") { .UnionAll } else { .Union })
+}
+
+fn Parser.select(mut p: Parser) -> Select fails { Error } {
+    p.expect("select")?
+    let distinct = p.take("distinct")
+    let items = p.list { p => p.item()? }?
+    p.expect("from")?
+    let from = p.from()?
+    let joins: Vec<Join> = []
+    while p.join()? is .Some(join) { joins.push(join.clone()) }
+    let filter = p.clause("where")?
+    let groups: Vec<Name> = []
+    if p.take("group") {
+        p.expect("by")?
+        groups = p.list { p => p.column_name()? }?
+    }
+    Select { distinct, items, from, joins, filter, groups, having: p.clause("having")? }
+}
+
+fn Parser.item(mut p: Parser) -> Item fails { Error } {
+    if p.take("*") { return .All }
+    if p.lexemes.len() > p.next + 2 && p.lexemes[p.next + 1].token == .Symbol(".") && p.lexemes[p.next + 2].token == .Symbol("*") {
+        let table = p.name()?
+        p.expect_all([".", "*"])?
+        return .AllOf(table)
+    }
+    let value = p.expression()?
+    .Expr { value, alias: p.alias()? }
+}
+
+priv const CLAUSES: [str; 14] = [
+    "select", "from", "join", "inner", "left", "on", "where", "group", "having", "order", "limit", "union", "intersect", "except",
+]
+
+fn Parser.alias(mut p: Parser) -> Option<str> fails { Error } {
+    if p.take("as") { return .Some(p.name()?) }
+    let named = match p.lexemes[p.next].token {
+        .Name(_) => true,
+        .Word(word) => !CLAUSES.any { clause => clause == word },
+        _ => false,
+    }
+    if named { .Some(p.name()?) } else { .None }
+}
+
+fn Parser.from(mut p: Parser) -> From fails { Error } {
+    let table = p.name()?
+    From { table: table.clone(), label: p.alias()? ?? table }
+}
+
+fn Parser.join(mut p: Parser) -> Option<Join> fails { Error } {
+    let outer = p.take("left")
+    if outer {
+        let _ = p.take("outer")
+        p.expect("join")?
+    } else if p.take("inner") {
+        p.expect("join")?
+    } else if !p.take("join") {
+        return .None
+    }
+    let from = p.from()?
+    p.expect("on")?
+    let left = p.column_name()?
+    p.expect("=")?
+    .Some(Join { from, outer, left, right: p.column_name()? })
+}
+
+fn Parser.clause(mut p: Parser, word: str) -> Option<Expr> fails { Error } {
+    if p.take(word) { .Some(p.expression()?) } else { .None }
+}
+
+fn Parser.order_keys(mut p: Parser) -> Vec<OrderKey> fails { Error } {
+    p.expect("by")?
+    p.list { p => p.order_key()? }?
+}
+
+fn Parser.order_key(mut p: Parser) -> OrderKey fails { Error } {
+    let by: OrderBy = if p.lexemes[p.next].token is .Number(_) {
+        .Position(p.natural()?)
+    } else {
+        .Name(p.column_name()?)
+    }
+    let descending = p.take("desc")
+    if !descending { let _ = p.take("asc") }
+    let nulls_first = !descending
+    if p.take("nulls") {
+        nulls_first = p.take("first")
+        if !nulls_first { p.expect("last")? }
+    }
+    OrderKey { by, descending, nulls_first }
+}

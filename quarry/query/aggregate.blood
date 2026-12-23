@@ -1,0 +1,64 @@
+namespace quarry
+
+struct Aggregate {
+    function: Function
+    distinct: bool
+    argument: Option<Scalar>
+    filter: Option<Scalar>
+}
+
+struct Tally { value: Value, seen: Set<Value> }
+
+struct Group { key: Vec<Value>, tallies: Vec<Tally> }
+
+struct Groups { positions: Map<Vec<Value>, u64>, list: Vec<Group> }
+
+fn Groups.new(keys: [u64], aggregates: [Aggregate]) -> Groups {
+    let groups = Groups { positions: Map.new(), list: [] }
+    if keys.len() == 0 { let _ = groups.position([], aggregates) }
+    groups
+}
+
+fn Groups.len(g: Groups) -> u64 { g.list.len() }
+
+priv fn Groups.position(mut g: Groups, move key: Vec<Value>, aggregates: [Aggregate]) -> u64 {
+    if g.positions.get_cloned(key) is .Some(at) { return at }
+    let at = g.list.len()
+    g.positions.insert(key.clone(), at)
+    g.list.push(Group { key, tallies: [a.start() for a in aggregates] })
+    at
+}
+
+fn Groups.add(mut g: Groups, row: [Value], keys: [u64], aggregates: [Aggregate]) fails { Error } {
+    let at = g.position([row[slot].clone() for slot in keys], aggregates)
+    for i in 0..aggregates.len() { aggregates[i].add(mut g.list[at].tallies[i], row)? }
+}
+
+fn Groups.finish(g: Groups, keys: [u64], width: u64) -> Vec<Vec<Value>> {
+    let rows: Vec<Vec<Value>> = []
+    for group in g.list {
+        let row: Vec<Value> = Vec.filled(width, .Null)
+        for i in 0..keys.len() { row[keys[i]] = group.key[i].clone() }
+        for tally in group.tallies { row.push(tally.value.clone()) }
+        rows.push(row)
+    }
+    rows
+}
+
+priv fn Aggregate.start(a: Aggregate) -> Tally {
+    Tally { value: if a.function is .Count { .Integer(0) } else { .Null }, seen: Set.new() }
+}
+
+priv fn Aggregate.add(a: Aggregate, mut tally: Tally, row: [Value]) fails { Error } {
+    if a.filter is .Some(filter) && !filter.holds(row)? { return }
+    let value: Value = if a.argument is .Some(argument) { argument.evaluate(row)? } else { .Integer(1) }
+    if value is .Null { return }
+    if a.distinct && !tally.seen.insert(value.clone()) { return }
+    let first = tally.value is .Null
+    match a.function {
+        .Count => tally.value = Binary.apply(.Add, tally.value, .Integer(1))?,
+        .Sum => tally.value = if first { .Integer(value.integer()?) } else { Binary.apply(.Add, tally.value, value)? },
+        .Min => if first || value < tally.value { tally.value = value },
+        .Max => if first || value > tally.value { tally.value = value },
+    }
+}

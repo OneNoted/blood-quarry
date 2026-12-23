@@ -1,0 +1,127 @@
+namespace quarry
+
+struct Field { table: str, name: str }
+
+@derive(Copy)
+struct Scope { fields: [Field], parameters: [Value] }
+
+struct Calls { aggregates: Vec<Aggregate> = [], windows: Vec<Window> = [] }
+
+fn Name.matches(n: Name, field: Field) -> bool {
+    if n.table is .Some(table) && !table.eq_ignore_ascii_case(field.table) { return false }
+    n.column.eq_ignore_ascii_case(field.name)
+}
+
+priv fn find_field(fields: [Field], name: Name) -> u64 fails { Error } {
+    let found: Option<u64> = .None
+    for i in 0..fields.len() {
+        if !name.matches(fields[i]) { continue }
+        if found is .Some(_) { fail .Ambiguous(name.text()) }
+        found = .Some(i)
+    }
+    found ?? fail .Missing { kind: .Column, name: name.text() }
+}
+
+fn Scope.bind_row(s: Scope, e: Expr, place: str) -> Scalar fails { Error } {
+    let calls = Calls {}
+    let bound = s.bind(e, mut calls)?
+    calls.refuse(0, 0, place)?
+    bound
+}
+
+fn Calls.refuse(c: Calls, aggregates: u64, windows: u64, place: str) fails { Error } {
+    if c.aggregates.len() > aggregates { fail .Invalid("$place cannot contain an aggregate") }
+    if c.windows.len() > windows { fail .Invalid("$place cannot contain a window function") }
+}
+
+fn Scope.bind(s: Scope, e: Expr, mut calls: Calls) -> Scalar fails { Error } {
+    match e {
+        .Literal(value) => .Literal(value.clone()),
+        .Parameter(at) => .Literal(s.parameters[at].clone()),
+        .Column(name) => .Slot(find_field(s.fields, name)?),
+        .Unary { op, value } => .Unary { op, value: s.bind(value, mut calls)? },
+        .Binary { op, left, right } => {
+            let left = s.bind(left, mut calls)?
+            .Binary { op, left, right: s.bind(right, mut calls)? }
+        }
+        .Between { value, low, high } => {
+            let value = s.bind(value, mut calls)?
+            let low = s.bind(low, mut calls)?
+            .Between { value, low, high: s.bind(high, mut calls)? }
+        }
+        .In { value, options } => {
+            let value = s.bind(value, mut calls)?
+            .In { value, options: [s.bind(o, mut calls)? for o in options] }
+        }
+        .Case { arms, otherwise } => {
+            let bound: Vec<(Scalar, Scalar)> = []
+            for arm in arms {
+                let condition = s.bind(arm.0, mut calls)?
+                bound.push((condition, s.bind(arm.1, mut calls)?))
+            }
+            .Case { arms: bound, otherwise: s.bind_optional(otherwise, mut calls)? }
+        }
+        .Aggregate { function, distinct, argument, filter } => {
+            let before = (calls.aggregates.len(), calls.windows.len())
+            let argument = s.bind_optional(argument, mut calls)?
+            let filter = s.bind_optional(filter, mut calls)?
+            calls.refuse(before.0, before.1, "an aggregate")?
+            calls.aggregates.push(Aggregate { function, distinct, argument, filter })
+            .Slot(s.fields.len() + before.0)
+        }
+        .Rank { kind, over } => {
+            calls.windows.push(s.window(.Rank(kind), over)?)
+            .Slot(s.fields.len() + calls.windows.len() - 1)
+        }
+        .Neighbor { side, value, offset, fallback, over } => {
+            let before = calls.windows.len()
+            let value = s.bind(value, mut calls)?
+            let fallback = s.bind_optional(fallback, mut calls)?
+            calls.refuse(calls.aggregates.len(), before, "a window function")?
+            calls.windows.push(s.window(.Neighbor { side, value, offset, fallback }, over)?)
+            .Slot(s.fields.len() + before)
+        }
+    }
+}
+
+priv fn Scope.bind_optional(s: Scope, e: Option<Expr>, mut calls: Calls) -> Option<Scalar> fails { Error } {
+    if e is .Some(some) { .Some(s.bind(some, mut calls)?) } else { .None }
+}
+
+priv fn Scope.window(s: Scope, move call: WindowCall, over: Over) -> Window fails { Error } {
+    let partition: Vec<SortKey> = [SortKey.ascending(find_field(s.fields, name)?) for name in over.partition]
+    Window { call, partition, order: bind_order(over.order, s.fields)? }
+}
+
+@derive(Copy)
+struct SortKey { slot: u64, descending: bool, nulls_first: bool }
+
+fn SortKey.ascending(slot: u64) -> SortKey { SortKey { slot, descending: false, nulls_first: true } }
+
+priv fn bind_order(order: [OrderKey], fields: [Field]) -> Vec<SortKey> fails { Error } {
+    let keys: Vec<SortKey> = []
+    for key in order {
+        let slot = match key.by {
+            .Name(name) => find_field(fields, name)?,
+            .Position(n) => n - 1,
+        }
+        keys.push(SortKey { slot, descending: key.descending, nulls_first: key.nulls_first })
+    }
+    keys
+}
+
+priv fn compare_rows(a: [Value], b: [Value], keys: [SortKey]) -> Ordering {
+    for key in keys {
+        let x = a[key.slot]
+        let y = b[key.slot]
+        let found = if x is .Null || y is .Null {
+            if key.nulls_first { x.cmp(y) } else { y.cmp(x) }
+        } else if key.descending {
+            y.cmp(x)
+        } else {
+            x.cmp(y)
+        }
+        if !(found is .Equal) { return found }
+    }
+    .Equal
+}

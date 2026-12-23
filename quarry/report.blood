@@ -1,0 +1,140 @@
+namespace quarry
+
+fn Database.answer_one(db: Database, statement: Statement, parameters: [Value]) -> ResultSet fails { Error } {
+    match statement {
+        .Query(query) => {
+            let reader = db.reader(parameters)
+            let result = reader.query(query)?
+            ResultSet { columns: [f.name.clone() for f in result.fields], rows: result.rows }
+        }
+        .Explain { query, analyze } => db.reader(parameters).explain(query, analyze)?,
+        .ShowTables => ResultSet { columns: ["table", "columns", "rows"], rows: [t.summary() for t in db.tables] },
+        .ShowIndexes => db.per_column(["table", "column", "index", "kind"], { t, c => describe_index(t, c) }),
+        .ShowReferences => db.per_column(["table", "column", "parent", "key"], { t, c => describe_reference(t, c) }),
+        .ShowCreate(name) => {
+            let sql = std.bytes.Bytes.new()
+            db.tables[db.locate(name)?].push_create(mut sql)
+            ResultSet { columns: ["sql"], rows: [[.Text(sql.to_str() ?? "")]] }
+        }
+        .Describe(name) => ResultSet {
+            columns: ["column", "type", "required", "unique", "primary"]
+            rows: [describe_column(c) for c in db.tables[db.locate(name)?].columns]
+        },
+        _ => fail .Invalid("this statement changes the database"),
+    }
+}
+
+priv fn Database.per_column(db: Database, move columns: Vec<str>, describe: (Table, Column) -> Option<Vec<Value>>) -> ResultSet {
+    let rows: Vec<Vec<Value>> = []
+    for table in db.tables {
+        for column in table.columns {
+            if describe(table, column) is .Some(row) { rows.push(row.clone()) }
+        }
+    }
+    ResultSet { columns, rows }
+}
+
+priv fn Table.summary(t: Table) -> Vec<Value> {
+    [.Text(t.name.clone()), Value.count(t.columns.len()), Value.count(t.rows.len())]
+}
+
+priv fn describe_index(table: Table, column: Column) -> Option<Vec<Value>> {
+    let .Some(method) = column.index_method() else { return .None }
+    let name: Value = if column.index is .Some(index) { .Text(index.name.clone()) } else { .Null }
+    let kind = match column.key {
+        .Primary => "primary",
+        .Unique => "unique",
+        .None => method.name(),
+    }
+    .Some([.Text(table.name.clone()), .Text(column.name.clone()), name, .Text(kind)])
+}
+
+priv fn describe_reference(table: Table, column: Column) -> Option<Vec<Value>> {
+    let .Some(parent) = column.parent else { return .None }
+    .Some([.Text(table.name.clone()), .Text(column.name.clone()), .Text(parent.table.clone()), .Text(parent.column.clone())])
+}
+
+priv fn describe_column(c: Column) -> Vec<Value> {
+    [
+        .Text(c.name.clone()),
+        .Text(c.kind.name()),
+        .Text("${c.required}"),
+        .Text("${!(c.key is .None)}"),
+        .Text("${c.key is .Primary}"),
+    ]
+}
+
+pub fn Database.to_sql(db: Database) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("BEGIN;\n")
+    for table in db.tables {
+        table.push_create(mut out)
+        out.push_byte('\n')
+        table.push_inserts(mut out)
+        table.push_indexes(mut out)
+    }
+    out.push_str("COMMIT;\n")
+    out.to_str() ?? ""
+}
+
+priv fn Table.push_create(t: Table, mut out: std.bytes.Bytes) {
+    out.push_str("CREATE TABLE ")
+    push_name(mut out, t.name)
+    out.push_str(" (")
+    for i in 0..t.columns.len() {
+        if i > 0 { out.push_str(", ") }
+        t.columns[i].push_sql(mut out)
+    }
+    out.push_str(");")
+}
+
+priv fn Column.push_sql(c: Column, mut out: std.bytes.Bytes) {
+    push_name(mut out, c.name)
+    out.push_str(" ${c.kind.name()}")
+    if c.fallback is .Some(value) {
+        out.push_str(" DEFAULT ")
+        value.push_sql(mut out)
+    }
+    if c.check is .Some(check) { out.push_str(" CHECK (${check.sql})") }
+    if c.parent is .Some(parent) {
+        out.push_str(" REFERENCES ")
+        push_name(mut out, parent.table)
+        out.push_byte('(')
+        push_name(mut out, parent.column)
+        out.push_byte(')')
+    }
+    if c.key is .Primary { out.push_str(" PRIMARY KEY") }
+    if c.required && !(c.key is .Primary) { out.push_str(" NOT NULL") }
+    if c.key is .Unique { out.push_str(" UNIQUE") }
+}
+
+priv fn Table.push_inserts(t: Table, mut out: std.bytes.Bytes) {
+    if t.rows.is_empty() { return }
+    out.push_str("INSERT INTO ")
+    push_name(mut out, t.name)
+    out.push_str(" VALUES\n")
+    for i in 0..t.rows.len() {
+        out.push_str(if i > 0 { ",\n  (" } else { "  (" })
+        for j in 0..t.rows[i].len() {
+            if j > 0 { out.push_str(", ") }
+            t.rows[i][j].push_sql(mut out)
+        }
+        out.push_byte(')')
+    }
+    out.push_str(";\n")
+}
+
+priv fn Table.push_indexes(t: Table, mut out: std.bytes.Bytes) {
+    for column in t.columns {
+        let .Some(index) = column.index else { continue }
+        out.push_str("CREATE INDEX ")
+        push_name(mut out, index.name)
+        out.push_str(" ON ")
+        push_name(mut out, t.name)
+        out.push_str(" (")
+        push_name(mut out, column.name)
+        out.push_str(if index.method is .BTree { ") USING BTREE;\n" } else { ");\n" })
+    }
+}
+
+priv fn push_name(mut out: std.bytes.Bytes, name: str) { push_quoted(mut out, name, "\"") }

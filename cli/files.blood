@@ -1,0 +1,86 @@
+namespace quarry.cli
+
+priv const OWNER_ONLY: u32 = 384
+priv const PERMISSIONS: u32 = 511
+
+priv fn read_text(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fault, std.sys.IoError } {
+    let bytes = if path == "-" { std.sys.Stdio.read_all_bytes(std.u64.MAX)?.into_vec() } else { std.sys.Fs.read(path)? }
+    bytes.into_str() ?? fail .NotText(if path == "-" { "standard input" } else { path.clone() })
+}
+
+priv fn read_database(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !(std.sys.Fs.stat(path)?.kind is .File) { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
+    std.sys.Fs.read(path)?
+}
+
+priv fn open_database(path: str) -> quarry.Database needs { std.sys.Fs } fails { quarry.Error, std.sys.IoError } {
+    quarry.Database.from_bytes(read_database(path)?)?
+}
+
+enum Change {
+    Execute { script: quarry.Script, parameters: Vec<quarry.Value> }
+    Import { table: str, csv: str }
+}
+
+priv fn Change.apply(c: Change, mut db: quarry.Database) -> Vec<quarry.ResultSet> fails { quarry.Error } {
+    match c {
+        .Execute { script, parameters } => db.execute(script, parameters)?,
+        .Import { table, csv } => {
+            let count = db.import_csv(table, csv)?
+            [quarry.ResultSet { columns: ["imported"], rows: [[.Integer(count.to_i64())]] }]
+        }
+    }
+}
+
+priv fn change_database(path: str, change: Change) -> Vec<quarry.ResultSet> needs { std.sys.Fs } fails { quarry.Error, std.sys.IoError } {
+    std.sys.Fs.with_lock("$path.lock", .Exclusive) { =>
+        let db = if std.sys.Fs.exists(path)? { open_database(path)? } else { quarry.Database.new() }
+        let results = change.apply(mut db)?
+        replace_file(path, db.to_bytes())?
+        results
+    }?
+}
+
+priv fn replace_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let known = std.sys.Fs.exists(path)?
+    if known && std.sys.Fs.read(path)? == bytes { return }
+    let mode = if known { std.sys.Fs.stat(path)?.mode.to_u32() & PERMISSIONS } else { OWNER_ONLY }
+    let staged = std.sys.AtomicFile.create(path, mode)?
+    if (try staged.write_all(bytes)) is .Err(error) {
+        staged.abort()
+        fail error
+    }
+    staged.commit_durable(.Stable)?
+}
+
+priv fn create_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, OWNER_ONLY)?
+    let written = try {
+        std.sys.Fs.write_all(file, bytes)?
+        std.sys.Fs.sync(file, .Stable)?
+    }
+    std.sys.Fs.close_quiet(move file)
+    if written is .Err(error) {
+        std.sys.Fs.remove(path) catch { _ => fail error }
+        fail error
+    }
+}
+
+priv fn back_up(path: str, copy: str) -> quarry.Integrity needs { std.sys.Fs } fails { quarry.Error, std.sys.IoError } {
+    let file = read_database(path)?
+    let checked = quarry.Integrity.check(file)?
+    create_file(copy, file)?
+    checked
+}
+
+priv fn upgrade(path: str) -> quarry.Integrity needs { std.sys.Fs } fails { quarry.Error, std.sys.IoError } {
+    std.sys.Fs.with_lock("$path.lock", .Exclusive) { =>
+        let file = read_database(path)?
+        let checked = quarry.Integrity.check(file)?
+        if checked.layout is .Paged { return checked }
+        let sealed = quarry.seal(file)
+        create_file("$path.legacy", file)?
+        replace_file(path, sealed)?
+        quarry.Integrity.check(sealed)?
+    }?
+}

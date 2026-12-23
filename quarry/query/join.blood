@@ -1,0 +1,46 @@
+namespace quarry
+
+struct JoinPlan { fields: Vec<Field>, probe: u64, build: u64, index: Option<u64>, outer: bool }
+
+fn JoinPlan.bind(join: Join, left: [Field], right: Table) -> JoinPlan fails { Error } {
+    for field in left {
+        if field.table.eq_ignore_ascii_case(join.from.label) { fail .Taken { kind: .Table, name: join.from.label.clone() } }
+    }
+    let fields = left.to_vec()
+    fields.append_move(right.fields(join.from.label))
+    let a = find_field(fields, join.left)?
+    let b = find_field(fields, join.right)?
+    let probe = std.num.min(a, b)
+    let build = std.num.max(a, b)
+    if probe >= left.len() || build < left.len() { fail .Invalid("ON must compare a column from each side of the JOIN") }
+    let build = build - left.len()
+    JoinPlan { fields, probe, build, index: right.index_on(build), outer: join.outer }
+}
+
+fn JoinPlan.run(p: JoinPlan, left: [Vec<Value>], right: Table) -> Vec<Vec<Value>> {
+    if p.index is .Some(index) { return p.probe_with(right.indexes[index], left, right) }
+    p.probe_with(Index.build(p.build, right.rows, .Hash), left, right)
+}
+
+priv fn JoinPlan.probe_with(p: JoinPlan, index: Index, left: [Vec<Value>], right: Table) -> Vec<Vec<Value>> {
+    let out: Vec<Vec<Value>> = []
+    for row in left {
+        let matches = index.find(row[p.probe], right.rows)
+        for at in matches {
+            let joined = row.clone()
+            joined.append_cloned(right.rows[at])
+            out.push(joined)
+        }
+        if p.outer && matches.is_empty() {
+            let joined = row.clone()
+            for i in 0..right.columns.len() { joined.push(.Null) }
+            out.push(joined)
+        }
+    }
+    out
+}
+
+fn JoinPlan.describe(p: JoinPlan, right: Table, label: str) -> (str, str) {
+    let source = if p.index is .Some(index) { right.index_name(index) } else { "build ${right.columns[p.build].name}" }
+    (if p.outer { "left join" } else { "join" }, "$label $source")
+}

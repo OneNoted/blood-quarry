@@ -1,0 +1,33 @@
+namespace quarry
+
+const PAIRS: str = "create table t(a integer primary key, b integer); insert into t values(1, 2), (2, 1), (3, null);"
+
+const LINKS: str = "create table p(id integer primary key); create table c(id integer references p(id)); insert into p values(1); insert into c values(1), (null);"
+
+priv fn run_csv(mut db: Database, sql: str) -> str fails { Error } {
+    let out = ""
+    for result in db.run(sql, [])? { out.push(result.to_csv()) }
+    if out.ends_with("\n") { out[..out.len() - 1].clone() } else { out }
+}
+
+priv fn answer(sql: str) -> str fails { Error } {
+    let db = Database.new()
+    run_csv(mut db, sql)?
+}
+
+priv fn answer_over(csv: str, sql: str) -> str fails { Error } {
+    let db = Database.new()
+    let _ = db.import_csv("t", csv)?
+    run_csv(mut db, sql)?
+}
+
+priv fn refusal(sql: str) -> str { refusal_over("a", "alter table t rename to unused; $sql") }
+
+priv fn refusal_over(csv: str, sql: str) -> str {
+    let db = Database.new()
+    try {
+        let _ = db.import_csv("t", csv)?
+        let _ = db.run(sql, [])?
+        "accepted"
+    } catch { error => error.message() }
+}

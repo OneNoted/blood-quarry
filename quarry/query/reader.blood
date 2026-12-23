@@ -1,0 +1,103 @@
+namespace quarry
+
+struct Relation { fields: Vec<Field>, rows: Vec<Vec<Value>> }
+
+struct Reader { tables: [Table], parameters: [Value], common: Vec<Table> = [] }
+
+fn Reader.table(r: Reader, name: str) -> view Table fails { Error } {
+    for i in 0..r.common.len() { if r.common[i].name.eq_ignore_ascii_case(name) { return r.common[i] } }
+    for i in 0..r.tables.len() { if r.tables[i].name.eq_ignore_ascii_case(name) { return r.tables[i] } }
+    fail .Missing { kind: .Table, name: name.clone() }
+}
+
+fn Reader.query(mut r: Reader, query: Query) -> Relation fails { Error } {
+    let metrics = Metrics {}
+    for common in query.common {
+        if (try r.table(common.name)) is .Ok(_) { fail .Taken { kind: .Table, name: common.name.clone() } }
+        let result = r.compound(common.query, mut metrics)?
+        r.common.push(result.into_table(common.name)?)
+    }
+    r.compound(query.body, mut metrics)?
+}
+
+fn Relation.into_table(move r: Relation, name: str) -> Table fails { Error } {
+    let table = Table { name: name.clone(), columns: [Column { name: f.name.clone() } for f in r.fields], rows: r.rows }
+    table.check_definition()?
+    table
+}
+
+fn Reader.compound(r: Reader, query: Compound, mut metrics: Metrics) -> Relation fails { Error } {
+    let limit = query.limit ?? std.u64.MAX
+    let end = if limit == 0 { 0 } else { query.offset.saturating_add(limit) }
+    let streams = query.order.is_empty() && query.rest.is_empty()
+    let result = r.select(query.first, if streams { end } else { std.u64.MAX }, mut metrics)?
+    for branch in query.rest {
+        let other = r.select(branch.select, std.u64.MAX, mut metrics)?
+        if other.fields.len() != result.fields.len() {
+            fail .Invalid("${branch.operator.name()} needs the same number of columns on both sides")
+        }
+        branch.operator.merge(mut result.rows, other.rows)
+    }
+    if query.order.len() > 0 {
+        let keys = bind_output_order(query.order, result.fields)?
+        result.rows.sort_by { a, b => compare_rows(a, b, keys) }
+    }
+    if end < result.rows.len() { result.rows.truncate(end) }
+    if query.offset > 0 { result.rows.drop_front(std.num.min(query.offset, result.rows.len())) }
+    result
+}
+
+priv fn bind_output_order(order: [OrderKey], fields: [Field]) -> Vec<SortKey> fails { Error } {
+    for key in order {
+        if key.by is .Position(n) && (n == 0 || n > fields.len()) { fail .Invalid("ORDER BY $n is not one of the ${fields.len()} columns") }
+    }
+    bind_order(order, fields)?
+}
+
+fn SetOperator.name(op: SetOperator) -> str {
+    match op {
+        .Union => "UNION",
+        .UnionAll => "UNION ALL",
+        .Intersect => "INTERSECT",
+        .Except => "EXCEPT",
+    }
+}
+
+fn SetOperator.merge(op: SetOperator, mut rows: Vec<Vec<Value>>, move other: Vec<Vec<Value>>) {
+    let seen: Set<Vec<Value>> = Set.new()
+    match op {
+        .UnionAll => rows.append_move(move other),
+        .Union => {
+            rows.append_move(move other)
+            rows.retain { row => seen.insert(row.clone()) }
+        }
+        .Intersect | .Except => {
+            let known: Set<Vec<Value>> = Set.new()
+            for row in other { let _ = known.insert(row.clone()) }
+            rows.retain { row => known.contains(row) == (op is .Intersect) && seen.insert(row.clone()) }
+        }
+    }
+}
+
+fn Reader.select(r: Reader, select: Select, wanted: u64, mut metrics: Metrics) -> Relation fails { Error } {
+    let table = r.table(select.from.table)?
+    let fields = table.fields(select.from.label)
+    if select.joins.is_empty() {
+        let plan = Plan.bind(select, fields, r.parameters)?
+        let visits = Access.plan(plan.filter, table).rows(table, mut metrics)
+        metrics.available = table.rows.len()
+        return Relation { rows: plan.run(table.rows, visits, wanted, mut metrics)?, fields: plan.projection.fields }
+    }
+    let rows: Vec<Vec<Value>> = table.rows.clone()
+    for join in select.joins {
+        let right = r.table(join.from.table)?
+        let plan = JoinPlan.bind(join, fields, right)?
+        rows = plan.run(rows, right)
+        metrics.joined.push(rows.len())
+        fields = plan.fields
+    }
+    metrics.available = rows.len()
+    let plan = Plan.bind(select, fields, r.parameters)?
+    let visits: Vec<u64> = [i for i in 0..rows.len()]
+    Relation { rows: plan.run(rows, visits, wanted, mut metrics)?, fields: plan.projection.fields }
+}

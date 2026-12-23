@@ -1,0 +1,95 @@
+namespace quarry
+
+priv struct Case { rows: str, condition: str }
+
+impl std.Show for Case {
+    fn show(c: Case, mut out: str) { out.push("${c.rows} where ${c.condition}") }
+}
+
+priv fn any_value(mut t: std.Tape) -> Value {
+    match t.pick(8) {
+        0 => .Null,
+        1 => .Text("5"),
+        2 => .Text("x"),
+        3 => .Text(t.utf8(6)),
+        _ => .Integer(t.int_span(-9, 9)),
+    }
+}
+
+priv fn sql_of(value: Value) -> str {
+    let out = std.bytes.Bytes.new()
+    value.push_sql(mut out)
+    out.to_str() ?? ""
+}
+
+priv fn any_rows(mut t: std.Tape) -> str {
+    let out = "create table t(id integer primary key, v any, w any)"
+    for i in 0..t.uint_span(1, 70) {
+        out.push(if i == 0 { "; insert into t values" } else { "," })
+        out.push("($i,${sql_of(any_value(mut t))},${sql_of(any_value(mut t))})")
+    }
+    out
+}
+
+priv fn any_condition(mut t: std.Tape) -> str {
+    let out = ""
+    for i in 0..t.uint_span(1, 3) {
+        if i > 0 { out.push(" and ") }
+        let a = sql_of(any_value(mut t))
+        let b = sql_of(any_value(mut t))
+        let column = if t.pick(5) == 0 { "w" } else { "v" }
+        out.push(match t.pick(5) {
+            0 => "$column between $a and $b",
+            1 => "$column in ($a, $b, $a)",
+            2 => "$a < $column",
+            3 => "$column >= $a",
+            _ => "$column = $a",
+        })
+    }
+    out
+}
+
+priv fn filtered(c: Case, index: str) -> str {
+    answer("${c.rows}; $index; select * from t where ${c.condition} limit 40") ?? "refused"
+}
+
+test "an index changes the work and never the answer" {
+    verify.compare(
+        .{ seed: 127, trials: 150, name: "btree against scan" },
+        { mut t => Case { rows: any_rows(mut t), condition: any_condition(mut t) } },
+        { c => filtered(c, "create index i on t(v) using btree") },
+        { c => filtered(c, "") },
+    )
+    verify.compare(
+        .{ seed: 128, trials: 150, name: "hash against scan" },
+        { mut t => Case { rows: any_rows(mut t), condition: any_condition(mut t) } },
+        { c => filtered(c, "create index i on t(v)") },
+        { c => filtered(c, "") },
+    )
+}
+
+test "a database survives its file, its dump and CSV" {
+    verify.property(seed: 9, trials: 100) { mut t =>
+        let db = Database.new()
+        let ready = (try db.run("${any_rows(mut t)}; create index i on t(v) using btree", [])).is_ok()
+        let file = db.to_bytes()
+        let reopened = Database.from_bytes(file) ?? Database.new()
+        let replayed = Database.new()
+        let replays = (try replayed.run(db.to_sql(), [])).is_ok()
+        let csv = answer_over("a", "${any_rows(mut t).replace("table t", "table u").replace("into t", "into u")}; select * from u") ?? "refused"
+        let same = answer_over(csv, "select * from t") ?? "refused"
+        ready && replays && reopened.to_bytes() == file && replayed.to_bytes() == file && same == csv
+    }
+}
+
+test "a file with a byte missing or changed is never opened" {
+    let db = Database.new()
+    let _ = db.run(PAIRS, [])?
+    let file = db.to_bytes()
+    for i in 0..file.len() {
+        assert (try Database.from_bytes(file.view_of()[..i])).is_err()
+        let damaged = file.clone()
+        damaged[i] = damaged[i] ^ 1
+        assert (try Database.from_bytes(damaged)).is_err()
+    }
+}

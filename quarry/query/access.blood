@@ -1,0 +1,126 @@
+namespace quarry
+
+enum Access {
+    Scan
+    Lookup { index: u64, value: Value }
+    Members { index: u64, values: Vec<Value> }
+    Range { index: u64, bounds: Bounds }
+}
+
+fn Access.plan(condition: Option<Scalar>, table: Table) -> Access {
+    let .Some(filter) = condition else { return .Scan }
+    if filter is .In { value: .Slot(column), options } { return plan_members(column, options, table) }
+    if leading_equality(filter) is .Some(found) {
+        let whole = !(filter is .Binary { op: .And, .. })
+        return plan_lookup(found.0, found.1, whole, table)
+    }
+    plan_range(filter, table)
+}
+
+priv fn leading_equality(filter: Scalar) -> Option<(u64, Value)> {
+    match filter {
+        .Binary { op: .And, left, .. } => leading_equality(left),
+        .Binary { op: .Equal, left: .Slot(column), right: .Literal(value) } => .Some((column, value.clone())),
+        .Binary { op: .Equal, left: .Literal(value), right: .Slot(column) } => .Some((column, value.clone())),
+        _ => .None,
+    }
+}
+
+priv fn plan_lookup(column: u64, value: Value, whole: bool, table: Table) -> Access {
+    if !whole && (!table.columns[column].required || value is .Null) { return .Scan }
+    let .Some(index) = table.index_on(column) else { return .Scan }
+    .Lookup { index, value: value.clone() }
+}
+
+priv fn plan_members(column: u64, options: [Scalar], table: Table) -> Access {
+    let .Some(index) = table.index_on(column) else { return .Scan }
+    let values: Vec<Value> = []
+    for option in options {
+        let .Literal(value) = option else { return .Scan }
+        if !(value is .Null) && !values.contains(value) { values.push(value.clone()) }
+    }
+    .Members { index, values }
+}
+
+struct Span { column: Option<u64> = .None, bounds: Bounds = Bounds {} }
+
+priv fn plan_range(filter: Scalar, table: Table) -> Access {
+    let span = Span {}
+    let whole = span.narrow(filter)
+    let .Some(column) = span.column else { return .Scan }
+    if !whole && !table.columns[column].required { return .Scan }
+    let .Some(index) = table.index_on(column) else { return .Scan }
+    if !(table.indexes[index].directory is .BTree { .. }) { return .Scan }
+    .Range { index, bounds: span.bounds }
+}
+
+priv fn Span.narrow(mut s: Span, filter: Scalar) -> bool {
+    if filter is .Binary { op: .And, left, right } { return s.narrow(left) && s.narrow(right) }
+    let .Some(found) = interval(filter) else { return false }
+    if (s.column ?? found.0) != found.0 { return false }
+    s.column = .Some(found.0)
+    s.bounds.tighten(found.1)
+    true
+}
+
+priv fn interval(filter: Scalar) -> Option<(u64, Bounds)> {
+    match filter {
+        .Between { value: .Slot(column), low: .Literal(low), high: .Literal(high) } if !(low is .Null || high is .Null) => {
+            .Some((column, Bounds { low: .Some(Bound { value: low.clone() }), high: .Some(Bound { value: high.clone() }) }))
+        }
+        .Binary { op, left: .Slot(column), right: .Literal(value) } => one_sided(column, op, value),
+        .Binary { op, left: .Literal(value), right: .Slot(column) } => one_sided(column, op.mirrored(), value),
+        _ => .None,
+    }
+}
+
+priv fn one_sided(column: u64, op: Binary, value: Value) -> Option<(u64, Bounds)> {
+    if value is .Null { return .None }
+    let bound = Bound { value: value.clone(), open: op is .Less | .Greater }
+    match op {
+        .Less | .LessEqual => .Some((column, Bounds { high: .Some(bound) })),
+        .Greater | .GreaterEqual => .Some((column, Bounds { low: .Some(bound) })),
+        _ => .None,
+    }
+}
+
+priv fn Binary.mirrored(op: Binary) -> Binary {
+    match op {
+        .Less => .Greater,
+        .LessEqual => .GreaterEqual,
+        .Greater => .Less,
+        .GreaterEqual => .LessEqual,
+        _ => op,
+    }
+}
+
+fn Access.rows(a: Access, table: Table, mut metrics: Metrics) -> Vec<u64> {
+    match a {
+        .Scan => [i for i in 0..table.rows.len()],
+        .Lookup { index, value } => table.indexes[index].find(value, table.rows),
+        .Members { index, values } => {
+            let found: Vec<u64> = []
+            for value in values { found.append_copy(table.indexes[index].find(value, table.rows)) }
+            found.sort()
+            found
+        }
+        .Range { index, bounds } => {
+            let hits = if bounds.is_empty() { Hits {} } else { table.indexes[index].seek(bounds, table.rows) }
+            metrics.leaf_pages = table.indexes[index].leaf_pages()
+            metrics.branches = hits.branches
+            metrics.leaves = hits.leaves
+            metrics.candidates = hits.rows.len()
+            hits.rows.sort()
+            hits.rows
+        }
+    }
+}
+
+fn Access.describe(a: Access, table: Table, label: str) -> (str, str) {
+    match a {
+        .Scan => ("scan", label.clone()),
+        .Lookup { index, .. } => ("lookup", "$label ${table.index_name(index)}"),
+        .Members { index, .. } => ("multi lookup", "$label ${table.index_name(index)}"),
+        .Range { index, .. } => ("range", "$label ${table.index_name(index)}"),
+    }
+}

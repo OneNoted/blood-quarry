@@ -1,0 +1,70 @@
+namespace quarry
+
+fn Reader.explain(r: Reader, query: Compound, analyze: bool) -> ResultSet fails { Error } {
+    if query.rest.len() > 0 { fail .Invalid("EXPLAIN takes a single SELECT") }
+    let select = query.first
+    let table = r.table(select.from.table)?
+    let fields = table.fields(select.from.label)
+    let joins: Vec<(str, str)> = []
+    for join in select.joins {
+        let right = r.table(join.from.table)?
+        let plan = JoinPlan.bind(join, fields, right)?
+        joins.push(plan.describe(right, join.from.label))
+        fields = plan.fields
+    }
+    let plan = Plan.bind(select, fields, r.parameters)?
+    let order = bind_output_order(query.order, plan.projection.fields)?
+    let access: Access = if joins.is_empty() { Access.plan(plan.filter, table) } else { .Scan }
+
+    let out = ResultSet { columns: ["operator", "detail"], rows: [] }
+    let source = access.describe(table, select.from.label)
+    out.step(source.0, source.1)
+    for join in joins { out.step(join.0, join.1) }
+    if plan.filter is .Some(_) { out.step("filter", "where") }
+    plan.stage.describe(mut out)
+    out.step("project", "${plan.projection.values.len()} columns")
+    if plan.distinct { out.step("distinct", "hash") }
+    if order.len() > 0 { out.step("sort", "${order.len()} keys") }
+    if query.limit is .Some(limit) { out.count("limit", limit) }
+    if analyze {
+        let metrics = Metrics {}
+        let result = r.compound(query, mut metrics)?
+        metrics.describe(plan.stage is .Groups { .. }, result.rows.len(), mut out)
+    }
+    out
+}
+
+priv fn Stage.describe(s: Stage, mut out: ResultSet) {
+    match s {
+        .Rows => {}
+        .Groups { keys, having, .. } => {
+            out.step("group", "${keys.len()} keys")
+            if having is .Some(_) { out.step("filter", "having") }
+        }
+        .Windows(windows) => for window in windows { out.step("window", window.name()) }
+    }
+}
+
+priv fn Metrics.describe(m: Metrics, grouped: bool, returned: u64, mut out: ResultSet) {
+    for i in 0..m.joined.len() { out.count("join ${i + 1} rows", m.joined[i]) }
+    out.count("input rows", m.available)
+    if m.leaf_pages > 0 {
+        out.count("branch visits", m.branches)
+        out.count("leaf visits", m.leaves)
+        out.count("leaf pages", m.leaf_pages)
+        out.count("range candidates", m.candidates)
+    }
+    out.count("row visits", m.visited)
+    out.count("matched rows", m.matched)
+    if grouped { out.count("groups", m.groups) }
+    out.count("projected rows", m.projected)
+    out.count("output rows", returned)
+}
+
+priv fn ResultSet.step(mut r: ResultSet, operator: str, detail: str) {
+    r.rows.push([.Text(operator.clone()), .Text(detail.clone())])
+}
+
+priv fn ResultSet.count(mut r: ResultSet, operator: str, n: u64) {
+    r.rows.push([.Text(operator.clone()), Value.count(n)])
+}

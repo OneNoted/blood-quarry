@@ -1,0 +1,87 @@
+namespace quarry
+
+@derive(Eq)
+enum Token {
+    Word(str)
+    Name(str)
+    Text(str)
+    Number(str)
+    Symbol(str)
+    Parameter
+    End
+}
+
+struct Lexeme { token: Token, at: u64 }
+
+priv const SYMBOLS: [str; 18] = [
+    "<=", ">=", "<>", "!=", "<", ">", "=", "+", "-", "*", "/", "%", "(", ")", ",", ".", ";", "?",
+]
+
+priv fn is_word_byte(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
+
+priv fn lex(sql: str) -> Vec<Lexeme> fails { Error } {
+    let found: Vec<Lexeme> = []
+    let at: u64 = 0
+    while at < sql.len() {
+        let start = at
+        let c = sql.byte(at)
+        if std.text.is_ascii_space(c) {
+            at += 1
+            continue
+        }
+        if sql.matches_at(at, "--") {
+            at = sql.find_from("\n", at) ?? sql.len()
+            continue
+        }
+        let token: Token = if c == '"' {
+            .Name(read_quoted(sql, mut at)?)
+        } else if c == '\'' {
+            .Text(read_quoted(sql, mut at)?)
+        } else if std.text.is_ascii_digit(c) {
+            at = sql.skip_bytes(at, { b => std.text.is_ascii_digit(b) })
+            .Number(sql[start..at].clone())
+        } else if is_word_byte(c) {
+            at = sql.skip_bytes(at, { b => is_word_byte(b) })
+            .Word(std.text.ascii_lower_str(sql[start..at].clone()))
+        } else {
+            read_symbol(sql, mut at)?
+        }
+        found.push(Lexeme { token: move token, at: start })
+    }
+    found.push(Lexeme { token: .End, at })
+    found
+}
+
+priv fn read_symbol(sql: str, mut at: u64) -> Token fails { Error } {
+    for symbol in SYMBOLS {
+        if sql.matches_at(at, symbol) {
+            at += symbol.len()
+            return if symbol == "?" { .Parameter } else { .Symbol(symbol.clone()) }
+        }
+    }
+    fail .Syntax { expected: "SQL", at }
+}
+
+priv fn read_quoted(sql: str, mut at: u64) -> str fails { Error } {
+    let start = at
+    let mark = sql[start..start + 1].clone()
+    let text = ""
+    loop {
+        let from = at + 1
+        let end = sql.find_from(mark, from) ?? fail .Syntax { expected: "a closing quote for the one", at: start }
+        text.push(sql[from..end])
+        at = end + 1
+        if !sql.matches_at(at, mark) { return text }
+        text.push(mark)
+    }
+}
+
+fn Token.push_sql(t: Token, mut out: std.bytes.Bytes) {
+    match t {
+        .Word(text) | .Number(text) | .Symbol(text) => out.push_str(text),
+        .Name(text) => push_quoted(mut out, text, "\""),
+        .Text(text) => push_quoted(mut out, text, "'"),
+        .Parameter => out.push_str("?"),
+        .End => {}
+    }
+}

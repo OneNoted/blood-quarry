@@ -1,0 +1,137 @@
+namespace quarry
+
+struct Table {
+    name: str
+    columns: Vec<Column>
+    rows: Vec<Vec<Value>>
+    indexes: Vec<Index> = []
+}
+
+struct Column {
+    name: str
+    kind: Type = .Any
+    required: bool = false
+    key: Key = .None
+    fallback: Option<Value> = .None
+    check: Option<Check> = .None
+    parent: Option<Reference> = .None
+    index: Option<NamedIndex> = .None
+}
+
+@derive(Copy, Eq)
+enum Key { None, Unique, Primary }
+
+pub struct Check { sql: str, rule: Expr }
+
+struct Reference { table: str, column: str }
+
+struct NamedIndex { name: str, method: Method }
+
+fn Column.index_method(c: Column) -> Option<Method> {
+    if c.index is .Some(index) { return .Some(index.method) }
+    match c.key {
+        .None => .None,
+        .Unique => .Some(.Hash),
+        .Primary => .Some(.BTree),
+    }
+}
+
+fn Column.check_definition(c: Column) fails { Error } {
+    if c.name.is_empty() { fail .Invalid("a column needs a name") }
+    if c.fallback is .Some(value) && !c.kind.accepts(value) {
+        fail .Refused { column: c.name.clone(), reason: .Type { needed: c.kind, found: value.kind() } }
+    }
+}
+
+fn Table.find(t: Table, column: str) -> Option<u64> { t.columns.find_index { c => c.name.eq_ignore_ascii_case(column) } }
+
+fn Table.column(t: Table, name: str) -> u64 fails { Error } {
+    t.find(name) ?? fail .Missing { kind: .Column, name: name.clone() }
+}
+
+fn Table.fields(t: Table, label: str) -> Vec<Field> {
+    [Field { table: label.clone(), name: c.name.clone() } for c in t.columns]
+}
+
+fn Table.index_on(t: Table, column: u64) -> Option<u64> { t.indexes.find_index { index => index.column == column } }
+
+fn Table.index_name(t: Table, index: u64) -> str {
+    let column = t.columns[t.indexes[index].column]
+    if column.index is .Some(named) { return named.name.clone() }
+    if column.key is .Primary { "primary ${column.name}" } else { "unique ${column.name}" }
+}
+
+fn Table.check_definition(t: Table) fails { Error } {
+    if t.name.is_empty() { fail .Invalid("a table needs a name") }
+    for i in 0..t.columns.len() {
+        t.columns[i].check_definition()?
+        if t.column(t.columns[i].name)? != i { fail .Taken { kind: .Column, name: t.columns[i].name.clone() } }
+    }
+    if t.columns.count({ c => c.key is .Primary }) > 1 { fail .Invalid("a table has at most one primary key") }
+}
+
+fn Table.check_and_index(mut t: Table, from: u64) fails { Error } {
+    let rules = t.rules()?
+    for i in from..t.rows.len() { t.check_row(t.rows[i], rules)? }
+    t.reindex()?
+}
+
+fn Table.reindex(mut t: Table) fails { Error } {
+    let indexes: Vec<Index> = []
+    for i in 0..t.columns.len() {
+        let .Some(method) = t.columns[i].index_method() else { continue }
+        let index = Index.build(i, t.rows, method)
+        if !(t.columns[i].key is .None) && !index.is_unique(t.rows) { fail t.refuse(i, .Duplicate) }
+        indexes.push(index)
+    }
+    t.indexes = indexes
+}
+
+priv fn Table.rules(t: Table) -> Vec<(u64, Scalar)> fails { Error } {
+    let scope = Scope { fields: t.fields(""), parameters: [] }
+    let rules: Vec<(u64, Scalar)> = []
+    for i in 0..t.columns.len() {
+        if t.columns[i].check is .Some(check) { rules.push((i, scope.bind_row(check.rule, "a CHECK")?)) }
+    }
+    rules
+}
+
+priv fn Table.check_row(t: Table, row: [Value], rules: [(u64, Scalar)]) fails { Error } {
+    for i in 0..t.columns.len() {
+        let column = t.columns[i]
+        if column.required && row[i] is .Null { fail t.refuse(i, .Null) }
+        if !column.kind.accepts(row[i]) { fail t.refuse(i, .Type { needed: column.kind, found: row[i].kind() }) }
+    }
+    for rule in rules {
+        if rule.1.evaluate(row)?.truth()? == .Some(false) { fail t.refuse(rule.0, .Check) }
+    }
+}
+
+fn Table.refuse(t: Table, column: u64, move reason: Refusal) -> Error {
+    .Refused { column: "${t.name}.${t.columns[column].name}", reason }
+}
+
+fn Table.blank_row(t: Table) -> Vec<Value> { [c.fallback.clone() ?? .Null for c in t.columns] }
+
+fn Table.targets(t: Table, columns: [str]) -> Vec<u64> fails { Error } {
+    let slots: Vec<u64> = []
+    for name in columns {
+        let slot = t.column(name)?
+        if slots.contains(slot) { fail .Taken { kind: .Column, name: name.clone() } }
+        slots.push(slot)
+    }
+    slots
+}
+
+fn Table.insert(mut t: Table, targets: [u64], move rows: Vec<Vec<Value>>) fails { Error } {
+    let from = t.rows.len()
+    for row in rows {
+        if row.len() != targets.len() {
+            fail .Ragged { table: t.name.clone(), record: 1, fields: row.len(), columns: targets.len() }
+        }
+        let full = t.blank_row()
+        for i in 0..targets.len() { full[targets[i]] = row[i].clone() }
+        t.rows.push(full)
+    }
+    t.check_and_index(from)?
+}

@@ -1,0 +1,54 @@
+namespace quarry
+
+struct Session { database: Database, points: Vec<Savepoint> }
+
+struct Savepoint { name: Option<str>, database: Database }
+
+fn Session.apply(mut s: Session, statement: Statement, parameters: [Value]) fails { Error } {
+    match statement {
+        .Begin => {
+            if s.points.len() > 0 { fail .Invalid("a transaction is already open") }
+            s.points.push(Savepoint { name: .None, database: s.database.clone() })
+        }
+        .Commit => {
+            s.check_open("COMMIT")?
+            s.database.check_references()?
+            s.points.clear()
+        }
+        .Rollback => {
+            s.check_open("ROLLBACK")?
+            s.database = s.points[0].database.clone()
+            s.points.clear()
+        }
+        .Savepoint(name) => {
+            s.check_open("SAVEPOINT")?
+            s.points.push(Savepoint { name: .Some(name.clone()), database: s.database.clone() })
+        }
+        .Release(name) => {
+            let at = s.point(name)?
+            s.points.truncate(at)
+        }
+        .RollbackTo(name) => {
+            let at = s.point(name)?
+            s.database = s.points[at].database.clone()
+            s.points.truncate(at + 1)
+        }
+        _ => {
+            s.database.change(statement, parameters)?
+            if s.points.is_empty() { s.database.check_references()? }
+        }
+    }
+}
+
+priv fn Session.check_open(s: Session, statement: str) fails { Error } {
+    if s.points.is_empty() { fail .Invalid("$statement needs an open transaction") }
+}
+
+priv fn Session.point(s: Session, name: str) -> u64 fails { Error } {
+    let at = s.points.len()
+    while at > 0 {
+        at -= 1
+        if s.points[at].name is .Some(known) && known.eq_ignore_ascii_case(name) { return at }
+    }
+    fail .Missing { kind: .Savepoint, name: name.clone() }
+}

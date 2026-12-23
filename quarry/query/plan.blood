@@ -1,0 +1,174 @@
+namespace quarry
+
+struct Plan {
+    width: u64
+    filter: Option<Scalar>
+    stage: Stage
+    projection: Projection
+    distinct: bool
+}
+
+struct Projection { fields: Vec<Field> = [], values: Vec<Scalar> = [] }
+
+enum Stage {
+    Rows
+    Groups { keys: Vec<u64>, aggregates: Vec<Aggregate>, having: Option<Scalar> }
+    Windows(Vec<Window>)
+}
+
+fn Plan.bind(select: Select, inputs: [Field], parameters: [Value]) -> Plan fails { Error } {
+    let scope = Scope { fields: inputs, parameters }
+    let filter: Option<Scalar> = if select.filter is .Some(e) { .Some(scope.bind_row(e, "WHERE")?) } else { .None }
+    let keys: Vec<u64> = [find_field(inputs, name)? for name in select.groups]
+    let calls = Calls {}
+    let having: Option<Scalar> = if select.having is .Some(e) { .Some(scope.bind(e, mut calls)?) } else { .None }
+    let projection = scope.project(select.items, mut calls)?
+    let stage = plan_stage(keys, calls, having)?
+    if stage is .Groups { keys, having, .. } {
+        for value in projection.values { value.check_grouped(keys, inputs)? }
+        if having is .Some(having) { having.check_grouped(keys, inputs)? }
+    }
+    Plan { width: inputs.len(), filter, stage, projection, distinct: select.distinct }
+}
+
+priv fn Scope.project(s: Scope, items: [Item], mut calls: Calls) -> Projection fails { Error } {
+    let out = Projection {}
+    for item in items {
+        match item {
+            .Expr { value, alias } => {
+                let bound = s.bind(value, mut calls)?
+                out.fields.push(output_field(bound, alias, s.fields, out.values.len() + 1))
+                out.values.push(bound)
+            }
+            .All => for i in 0..s.fields.len() { out.push_field(s.fields, i) }
+            .AllOf(table) => {
+                let slots: Vec<u64> = [i for i in 0..s.fields.len() if s.fields[i].table.eq_ignore_ascii_case(table)]
+                if slots.is_empty() { fail .Missing { kind: .Table, name: table.clone() } }
+                for i in slots { out.push_field(s.fields, i) }
+            }
+        }
+    }
+    out
+}
+
+priv fn Projection.push_field(mut p: Projection, fields: [Field], slot: u64) {
+    p.fields.push(fields[slot].clone())
+    p.values.push(.Slot(slot))
+}
+
+priv fn plan_stage(move keys: Vec<u64>, move calls: Calls, move having: Option<Scalar>) -> Stage fails { Error } {
+    let grouped = keys.len() > 0 || calls.aggregates.len() > 0
+    if calls.windows.len() > 0 {
+        if grouped || having is .Some(_) { fail .Invalid("a window function cannot be used with GROUP BY or aggregates") }
+        return .Windows(calls.windows)
+    }
+    if grouped { return .Groups { keys, aggregates: calls.aggregates, having } }
+    if having is .Some(_) { fail .Invalid("HAVING needs GROUP BY or an aggregate") }
+    .Rows
+}
+
+priv fn output_field(e: Scalar, alias: Option<str>, inputs: [Field], position: u64) -> Field {
+    let source: Option<Field> = if e is .Slot(at) && at < inputs.len() { .Some(inputs[at].clone()) } else { .None }
+    match (source, alias) {
+        (.Some(field), .None) => field.clone(),
+        (.Some(field), .Some(name)) if field.name.eq_ignore_ascii_case(name) => Field { table: field.table.clone(), name: name.clone() },
+        (_, .Some(name)) => Field { table: "", name: name.clone() },
+        (.None, .None) => Field { table: "", name: "expr$position" },
+    }
+}
+
+fn Scalar.check_grouped(e: Scalar, keys: [u64], inputs: [Field]) fails { Error } {
+    match e {
+        .Literal(_) => {}
+        .Slot(at) => if at < inputs.len() && !keys.any({ key => key == at }) {
+            fail .Invalid("${inputs[at].name} is neither grouped nor aggregated")
+        }
+        .Unary { value, .. } => value.check_grouped(keys, inputs)?,
+        .Binary { left, right, .. } => {
+            left.check_grouped(keys, inputs)?
+            right.check_grouped(keys, inputs)?
+        }
+        .Between { value, low, high } => {
+            value.check_grouped(keys, inputs)?
+            low.check_grouped(keys, inputs)?
+            high.check_grouped(keys, inputs)?
+        }
+        .In { value, options } => {
+            value.check_grouped(keys, inputs)?
+            for option in options { option.check_grouped(keys, inputs)? }
+        }
+        .Case { arms, otherwise } => {
+            for arm in arms {
+                arm.0.check_grouped(keys, inputs)?
+                arm.1.check_grouped(keys, inputs)?
+            }
+            if otherwise is .Some(rest) { rest.check_grouped(keys, inputs)? }
+        }
+    }
+}
+
+struct Metrics {
+    joined: Vec<u64> = []
+    available: u64 = 0
+    leaf_pages: u64 = 0
+    branches: u64 = 0
+    leaves: u64 = 0
+    candidates: u64 = 0
+    visited: u64 = 0
+    matched: u64 = 0
+    groups: u64 = 0
+    projected: u64 = 0
+}
+
+struct Output { rows: Vec<Vec<Value>>, seen: Set<Vec<Value>>, wanted: u64 }
+
+fn Output.is_full(out: Output) -> bool { out.rows.len() >= out.wanted }
+
+fn Plan.run(p: Plan, rows: [Vec<Value>], visits: [u64], wanted: u64, mut metrics: Metrics) -> Vec<Vec<Value>> fails { Error } {
+    if wanted == 0 { return [] }
+    let out = Output { rows: [], seen: Set.new(), wanted }
+    match p.stage {
+        .Rows => for at in visits {
+            if out.is_full() { break }
+            if p.keeps(rows[at], mut metrics)? { p.emit(rows[at], mut out, mut metrics)? }
+        }
+        .Groups { keys, aggregates, having } => {
+            let groups = Groups.new(keys, aggregates)
+            for at in visits {
+                if p.keeps(rows[at], mut metrics)? { groups.add(rows[at], keys, aggregates)? }
+            }
+            metrics.groups = groups.len()
+            for group in groups.finish(keys, p.width) {
+                if out.is_full() { break }
+                if having is .Some(having) && !having.holds(group)? { continue }
+                p.emit(group, mut out, mut metrics)?
+            }
+        }
+        .Windows(windows) => {
+            let kept: Vec<Vec<Value>> = []
+            for at in visits {
+                if p.keeps(rows[at], mut metrics)? { kept.push(rows[at].clone()) }
+            }
+            for window in windows { window.extend(mut kept)? }
+            for row in kept {
+                if out.is_full() { break }
+                p.emit(row, mut out, mut metrics)?
+            }
+        }
+    }
+    out.rows
+}
+
+priv fn Plan.keeps(p: Plan, row: [Value], mut metrics: Metrics) -> bool fails { Error } {
+    metrics.visited += 1
+    let kept = if p.filter is .Some(filter) { filter.holds(row)? } else { true }
+    if kept { metrics.matched += 1 }
+    kept
+}
+
+priv fn Plan.emit(p: Plan, row: [Value], mut out: Output, mut metrics: Metrics) fails { Error } {
+    let projected: Vec<Value> = [e.evaluate(row)? for e in p.projection.values]
+    metrics.projected += 1
+    if p.distinct && !out.seen.insert(projected.clone()) { return }
+    out.rows.push(projected)
+}

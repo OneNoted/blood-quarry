@@ -1,0 +1,41 @@
+namespace quarry
+
+@derive(Copy)
+priv struct TextColumn { width: u64, right: bool }
+
+pub fn ResultSet.to_text(r: ResultSet) -> str {
+    let columns: Vec<TextColumn> = [TextColumn { width: char_count(name), right: !r.rows.is_empty() } for name in r.columns]
+    for row in r.rows {
+        for i in 0..columns.len() {
+            columns[i].width = std.num.max(columns[i].width, char_count(row[i].display()))
+            if row[i] is .Text(_) { columns[i].right = false }
+        }
+    }
+    let rule: Vec<str> = ["─".repeat(column.width) for column in columns]
+    let out = ""
+    push_line(mut out, r.columns, columns)
+    push_line(mut out, rule, columns)
+    for row in r.rows { push_line(mut out, [value.display() for value in row], columns) }
+    out
+}
+
+priv fn Value.display(v: Value) -> str {
+    match v {
+        .Null => "null",
+        .Integer(n) => "$n",
+        .Text(text) => text.replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r"),
+    }
+}
+
+priv fn push_line(mut out: str, cells: Vec<str>, columns: [TextColumn]) {
+    let line = ""
+    for i in 0..cells.len() {
+        let padding = " ".repeat(columns[i].width - char_count(cells[i]))
+        if i > 0 { line.push("  ") }
+        if columns[i].right { line.push(padding) }
+        line.push(cells[i])
+        if !columns[i].right { line.push(padding) }
+    }
+    out.push(line.trim_end_view())
+    out.push("\n")
+}

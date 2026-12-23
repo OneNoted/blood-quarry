@@ -1,0 +1,111 @@
+namespace quarry
+
+pub const PAGE_SIZE: u64 = 4096
+priv const PAGES_MARK: str = "quarry-pages,1,4096,"
+
+@derive(Copy, Eq)
+pub enum Layout { Bare, Paged }
+
+@derive(Copy)
+pub struct Page { pub at: u64, pub bytes: u64, pub checksum: u32 }
+
+pub struct Integrity {
+    pub layout: Layout
+    pub file_bytes: u64
+    pub payload_bytes: u64
+    pub pages: Vec<Page>
+    pub tables: u64
+    pub rows: u64
+    pub indexes: u64
+}
+
+pub fn Database.to_bytes(db: Database) -> Vec<u8> { seal(db.to_snapshot()) }
+
+pub fn Database.from_bytes(file: [u8]) -> Database fails { Error } { Database.from_snapshot(open_pages(file)?)? }
+
+pub fn seal(payload: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str(PAGES_MARK)
+    out.push_u64(payload.len())
+    for page in split_pages(payload, 0) {
+        out.push_byte(',')
+        out.push_u64(page.checksum.to_u64())
+    }
+    out.push_byte('\n')
+    out.push_bytes(payload)
+    out.into_vec()
+}
+
+priv fn split_pages(payload: [u8], origin: u64) -> Vec<Page> {
+    let pages: Vec<Page> = []
+    let at: u64 = 0
+    while at < payload.len() {
+        let end = std.num.min(at + PAGE_SIZE, payload.len())
+        pages.push(Page { at: origin + at, bytes: end - at, checksum: std.compress.deflate.adler32(payload[at..end]) })
+        at = end
+    }
+    pages
+}
+
+pub fn Layout.of(file: [u8]) -> Layout { if file.starts_with(PAGES_MARK) { .Paged } else { .Bare } }
+
+priv fn payload_start(file: [u8]) -> u64 fails { Error } {
+    if Layout.of(file) is .Bare { return 0 }
+    let end = std.bytes.find_byte(file, 0, file.len(), '\n')
+    if end == file.len() { fail .Damaged("the page list has no end") }
+    end + 1
+}
+
+priv fn open_pages(file: [u8]) -> str fails { Error } {
+    let start = payload_start(file)?
+    let payload = file[start..]
+    if start > 0 {
+        let head = std.text.from_utf8_slice(file[0..start - 1]) ?? fail .Damaged("the page list cannot be read")
+        let listed = head.split(",")
+        let pages = split_pages(payload, start)
+        if listed[3] != "${payload.len()}" || listed.len() != pages.len() + 4 { fail .Damaged("the file is cut short or too long") }
+        for i in 0..pages.len() {
+            if listed[i + 4] != "${pages[i].checksum}" { fail .Damaged("page ${i + 1} does not match its checksum") }
+        }
+    }
+    std.text.from_utf8_slice(payload) ?? fail .Damaged("the text is not UTF-8")
+}
+
+pub fn Integrity.check(file: [u8]) -> Integrity fails { Error } {
+    let payload = open_pages(file)?
+    let db = Database.from_snapshot(payload)?
+    let start = file.len() - payload.len()
+    Integrity {
+        layout: Layout.of(file)
+        file_bytes: file.len()
+        payload_bytes: payload.len()
+        pages: split_pages(payload, start)
+        tables: db.tables.len()
+        rows: db.tables.fold(0, { n, t => n + t.rows.len() })
+        indexes: db.tables.fold(0, { n, t => n + t.indexes.len() })
+    }
+}
+
+pub fn Integrity.summary(i: Integrity) -> ResultSet {
+    ResultSet {
+        columns: ["status", "format", "file_bytes", "payload_bytes", "pages", "tables", "rows", "indexes"]
+        rows: [[
+            .Text("ok"),
+            .Text(if i.layout is .Bare { "legacy" } else { "pages-v1" }),
+            Value.count(i.file_bytes),
+            Value.count(i.payload_bytes),
+            Value.count(i.pages.len()),
+            Value.count(i.tables),
+            Value.count(i.rows),
+            Value.count(i.indexes),
+        ]]
+    }
+}
+
+pub fn Integrity.page_list(i: Integrity) -> ResultSet {
+    let rows: Vec<Vec<Value>> = []
+    for page in i.pages {
+        rows.push([Value.count(rows.len() + 1), Value.count(page.at), Value.count(page.bytes), Value.count(page.checksum.to_u64())])
+    }
+    ResultSet { columns: ["page", "file_offset", "bytes", "adler32"], rows }
+}

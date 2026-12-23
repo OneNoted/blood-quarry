@@ -1,0 +1,221 @@
+namespace quarry.cli
+
+const ORDERS: str = "id,region,units\n1,West,10\n2,East,8\n3,West,\n4,\"South, coastal\",15\n"
+const REGIONS: str = "region,manager\nWest,Mia\nEast,Sam\n"
+
+priv struct Outcome { code: u8, out: str, err: str }
+
+priv fn quarry(words: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+    std.sys.Stdio.Capture.clear_stdout()
+    std.sys.Stdio.Capture.clear_stderr()
+    let code = run(words)
+    Outcome { code, out: std.sys.Stdio.Capture.stdout_text()?, err: std.sys.Stdio.Capture.stderr_text()? }
+}
+
+priv fn write_samples() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text("orders.csv", ORDERS)?
+    std.sys.write_text("regions.csv", REGIONS)?
+}
+
+test "a file is a table named after it" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_samples()?
+        let result = quarry(["select region, units as total from orders limit 2", "orders.csv"])?
+        assert result.code == 0 && result.out == "region,total\nWest,10\nEast,8\n"
+        let sql = "select manager, sum(units) as units from orders join regions on orders.region = regions.region group by manager order by units desc"
+        assert quarry([sql, "regions.csv", "orders.csv"])?.out == "manager,units\nMia,10\nSam,8\n"
+    }
+}
+
+test "names that fit no file take the rest in order" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_samples()?
+        let sql = "select o.id from o left join r on o.region = r.region where r.manager is null"
+        assert quarry([sql.clone(), "orders.csv", "regions.csv"])?.out == "id\n4\n"
+        let missing = quarry([sql.clone(), "orders.csv"])?
+        assert missing.code == 2 && missing.err == "quarry: the SQL reads o, r, but 1 files were given\n"
+        assert quarry([sql, "-", "-"])?.err == "quarry: only one of the files can be standard input\n"
+    }
+}
+
+test "standard input is a file and results have formats" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("id,units\n1,\n2,\"5\"\n")
+        let result = quarry(["--format", "jsonl", "select * from t", "-"])?
+        assert result.out == "{\"id\":1,\"units\":null}\n{\"id\":2,\"units\":\"5\"}\n"
+        write_samples()?
+        assert quarry(["select id from t where id < 3", "orders.csv", "-f", "json"])?.out == "[{\"id\":1},{\"id\":2}]\n"
+        assert quarry(["-f", "table", "select id from t limit 1; show tables", "orders.csv"])?.out == "id\n──\n 1\n\ntable  columns  rows\n─────  ───────  ────\nt            3     4\n"
+        std.sys.Stdio.Capture.set_tty(true)
+        assert quarry(["select id from t limit 1", "orders.csv"])?.out == "id\n──\n 1\n"
+    }
+}
+
+test "SQL without files runs in memory" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert quarry(["create table t(n integer); insert into t values(3); select * from t"])?.out == "n\n3\n"
+    }
+}
+
+test "a mistake in the SQL is shown in its place" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_samples()?
+        let result = quarry(["select , from t", "orders.csv"])?
+        assert result.code == 2 && result.out == ""
+        assert result.err == "quarry: line 1: expected an expression\n  select , from t\n         ^\n"
+        assert quarry(["select x from t", "orders.csv"])?.err == "quarry: no such column: x\n"
+    }
+}
+
+test "files that cannot be read are named" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let missing = quarry(["select x from t", "nope.csv"])?
+        assert missing.code == 1 && missing.err == "quarry: nope.csv: no such file\n"
+        std.sys.Fs.write("bad.csv", b"a\n\xff")?
+        let bad = quarry(["normalize", "bad.csv"])?
+        assert bad.code == 2 && bad.err == "quarry: bad.csv is not UTF-8 text\n"
+        assert quarry(["db", "nope.qdb", "show tables"])?.code == 1
+        assert !std.sys.Fs.exists("nope.qdb")?
+        assert !std.sys.Fs.exists("nope.qdb.lock")?
+    }
+}
+
+test "a wrong command line fails before any file is touched" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let bad: Vec<Vec<str>> = [["backup", "missing"], ["profile", "missing", "extra"], ["import", "missing", "x"], ["db"], ["dump"], [], ["--format", "xml", "select 1"]]
+        for words in bad { assert quarry(words)?.code == 2 }
+        assert quarry(["--help"])?.out.contains("Usage: quarry [OPTIONS] <SQL> [CSV]...")
+        assert quarry(["--version"])?.out == "$VERSION\n"
+    }
+}
+
+test "a database file keeps what a script changes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_samples()?
+        assert quarry(["import", "sales.qdb", "orders", "orders.csv"])?.out == "imported\n4\n"
+        std.sys.Stdio.Capture.feed_text("create index by_region on orders(region); update orders set units = 0 where units is null")
+        assert quarry(["db", "sales.qdb"])?.code == 0
+        assert quarry(["db", "sales.qdb", "select sum(units) as n from orders where region = 'West'"])?.out == "n\n10\n"
+        assert quarry(["dump", "sales.qdb"])?.out.contains("CREATE INDEX \"by_region\" ON \"orders\" (\"region\");")
+        assert quarry(["integrity", "sales.qdb"])?.out.contains("ok,pages-v1,")
+        assert quarry(["integrity", "--pages", "sales.qdb"])?.out.starts_with("page,file_offset,bytes,adler32\n1,")
+    }
+}
+
+test "a refused script leaves the file as it was" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert quarry(["db", "x.qdb", "create table t(n integer); insert into t values(1)"])?.code == 0
+        let before = std.sys.Fs.read("x.qdb")?
+        assert quarry(["db", "x.qdb", "delete from t; select bad from t"])?.code == 2
+        assert quarry(["db", "x.qdb", "begin; delete from t"])?.code == 2
+        assert std.sys.Fs.read("x.qdb")? == before
+    }
+}
+
+test "parameters are values and never SQL" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let sql = "create table t(a integer, b text); insert into t values(?,?)"
+        assert quarry(["db", "x.qdb", sql, "-p", "-1", "-p", "x'); delete from t; --?"])?.code == 0
+        assert quarry(["-p", "-1", "db", "x.qdb", "select b from t where a=?"])?.out == "b\nx'); delete from t; --?\n"
+        assert quarry(["-p", "\"-1\"", "-f", "json", "db", "x.qdb", "select b from t where a=?"])?.out == "[]\n"
+        let extra = quarry(["-p", "2", "db", "x.qdb", "delete from t"])?
+        assert extra.code == 2 && extra.err == "quarry: the statement has 0 parameters, but 1 values were given\n"
+    }
+}
+
+test "a backup is checked and never replaces a file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert quarry(["db", "x.qdb", "create table t(n integer)"])?.code == 0
+        assert quarry(["backup", "x.qdb", "copy.qdb"])?.out.contains("ok,pages-v1,")
+        assert std.sys.Fs.read("x.qdb")? == std.sys.Fs.read("copy.qdb")?
+        let again = quarry(["backup", "x.qdb", "copy.qdb"])?
+        assert again.code == 1 && again.err == "quarry: copy.qdb: the file already exists\n"
+        std.sys.write_text("bad.qdb", "quarry-pages,1,4096,5,1\nabcde")?
+        assert quarry(["backup", "bad.qdb", "new.qdb"])?.err == "quarry: damaged database: page 1 does not match its checksum\n"
+        assert !std.sys.Fs.exists("new.qdb")?
+    }
+}
+
+test "an upgrade keeps the old file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let old = "quarry,1\ntable,\"t\",1,1\ncolumn,\"n\",integer,false,false,false\nrow,1\nend,1\n"
+        std.sys.write_text("x.qdb", old)?
+        assert quarry(["db", "x.qdb", "select * from t"])?.out == "n\n1\n"
+        assert std.sys.Fs.read_text("x.qdb")? == old
+        std.sys.write_text("x.qdb.legacy", "keep")?
+        assert quarry(["upgrade", "x.qdb"])?.code == 1
+        assert std.sys.Fs.read_text("x.qdb")? == old && std.sys.Fs.read_text("x.qdb.legacy")? == "keep"
+        std.sys.Fs.remove("x.qdb.legacy")?
+        let first = quarry(["upgrade", "x.qdb"])?
+        assert first.code == 0 && first.out.contains("ok,pages-v1,")
+        assert std.sys.Fs.read_text("x.qdb.legacy")? == old
+        assert quarry(["upgrade", "x.qdb"])?.out == first.out
+        assert quarry(["db", "x.qdb", "select * from t"])?.out == "n\n1\n"
+    }
+}
+
+test "a CSV file can be profiled and normalized" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_samples()?
+        assert quarry(["profile", "orders.csv"])?.out == "column,integers,text,nulls\nid,4,0,0\nregion,0,4,0\nunits,3,0,1\n"
+        std.sys.Stdio.Capture.feed_text("a,\"b\"\r\n1,2")
+        assert quarry(["normalize", "-"])?.out == "a,\"b\"\n1,2\n"
+    }
+}
+
+layer NoRename: std.sys.Fs needs { std.sys.Fs } {
+    fn rename_os(_from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } {
+        fail std.sys.IoError { kind: .Denied, path: to.display_safe() }
+    }
+    ..
+}
+
+test "a write that cannot finish leaves the old file and no leftovers" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert quarry(["db", "x.qdb", "create table t(n integer)"])?.code == 0
+        let before = std.sys.Fs.read("x.qdb")?
+        let result = provide { NoRename } { quarry(["db", "x.qdb", "insert into t values(1)"])? }
+        assert result.code == 1 && result.err.contains("permission denied")
+        assert std.sys.Fs.read("x.qdb")? == before
+        assert std.sys.Fs.list(".")?.len() == 2
+    }
+}
+
+test "lost output is reported after the change is saved" {
+    provide { std.sys.MemFs, std.sys.Stdio.Full } {
+        assert run(["db", "x.qdb", "create table t(n integer); insert into t values(7); select * from t"]) == 1
+        assert query_database("x.qdb", "select * from t", [])?[0].rows[0][0] == .Integer(7)
+    }
+}
+
+layer HeldLock: std.sys.Fs needs { std.sys.Fs } {
+    fn lock(_fd: std.os.Fd, _how: std.os.FlockMode) fails { std.sys.IoError } {
+        fail std.sys.IoError { kind: .WouldBlock, path: "x.qdb.lock" }
+    }
+    ..
+}
+
+test "a change needs the lock and a query does not" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert quarry(["db", "x.qdb", "create table t(n integer)"])?.code == 0
+        let before = std.sys.Fs.read("x.qdb")?
+        provide { HeldLock } {
+            assert quarry(["db", "x.qdb", "insert into t values(1)"])?.code == 1
+            assert quarry(["db", "x.qdb", "select * from t"])?.out == "n\n"
+        }
+        assert std.sys.Fs.read("x.qdb")? == before
+    }
+}
+
+test "a database on disk is private and keeps the permissions it is given" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("quarry")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/x.qdb"
+        let _ = change_database(path, .Import { table: "t", csv: "n\n1" })?
+        assert std.sys.Fs.stat(path)?.mode & 511 == 384
+        let _ = change_database(path, .Import { table: "t", csv: "n\n2" })?
+        assert std.sys.Fs.stat(path)?.mode & 511 == 384
+        assert query_database(path, "select n from t", [])?[0].rows.len() == 2
+    }
+}

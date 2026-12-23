@@ -1,0 +1,56 @@
+namespace quarry
+
+test "aggregates skip missing cells and count rows" {
+    let sql = "select count(*) as rows,count(n) as known,sum(n*2) as total,min(n) as lo,max(n) as hi from t"
+    assert answer_over("n\n-1\n\n4", sql)? == "rows,known,total,lo,hi\n3,2,6,-1,4"
+    assert answer_over("n", sql)? == "rows,known,total,lo,hi\n0,0,,,"
+}
+
+test "aggregates are refused where they mean nothing" {
+    for bad in [
+        ("select sum(*) from t", "expected an expression at byte 11"),
+        ("select min(sum(n)) from t", "an aggregate cannot contain an aggregate"),
+        ("select sum(n) filter(where min(n)) from t", "an aggregate cannot contain an aggregate"),
+        ("select count(*),n from t", "n is neither grouped nor aggregated"),
+        ("select * from t where count(*)=1", "WHERE cannot contain an aggregate"),
+        ("select count(distinct *) from t", "expected an expression at byte 22"),
+        ("select k from t having k", "HAVING needs GROUP BY or an aggregate"),
+        ("select k from t group by k having n", "n is neither grouped nor aggregated"),
+        ("select k,n from t group by k", "n is neither grouped nor aggregated"),
+        ("select case when 1 then sum(n) else n end from t", "n is neither grouped nor aggregated"),
+    ] {
+        assert refusal_over("k,n", bad.0) == bad.1
+    }
+}
+
+test "group keys tell null, text and number apart" {
+    let sql = "select k,sum(n) as total from t group by k order by total desc"
+    assert answer_over("k,n\n,1\n2,3\n\"2\",4\n,6", sql)? == "k,total\n,7\n\"2\",4\n2,3"
+    assert answer_over("k,n", sql)? == "k,total"
+}
+
+test "groups come in the order they are met" {
+    assert answer_over("a,b\nab,c\na,bc\nab,c", "select a,b from t group by a,b")? == "a,b\nab,c\na,bc"
+}
+
+test "having can use an aggregate that is not selected" {
+    let sql = "select k from t group by k having sum(n)>2 order by k limit 1"
+    assert answer_over("k,n\na,\nb,2\nc,2\nc,2\nd,5", sql)? == "k\nc"
+    assert answer_over("k", "select count(*) as n from t having count(*)>0")? == "n"
+}
+
+test "a filter keeps empty groups and never reads the rows it drops" {
+    let sql = "select k,sum(n) filter(where ok) as total,count(*) filter(where not ok) as bad from t group by k"
+    assert answer_over("k,n,ok\na,1,1\na,x,0\nb,x,0\nb,x,", sql)? == "k,total,bad\na,1,1\nb,,1"
+}
+
+test "distinct aggregates keep groups and expressions separate" {
+    let s = "k,n,ok\na,1,1\na,1,1\na,2,0\nb,1,1\nb,,1"
+    let sql = "select k,count(distinct n),sum(distinct n) filter(where ok),count(n) from t group by k"
+    assert answer_over(s, sql)? == "k,expr2,expr3,expr4\na,2,1,3\nb,1,1,1"
+    assert answer_over("n\n1\n\"1\"\n1", "select count(distinct n) as c from t")? == "c\n2"
+}
+
+test "case works inside an aggregate" {
+    assert answer_over("n\n2\n0\n4", "select count(case when n>0 then n end) as positive from t")? == "positive\n2"
+}

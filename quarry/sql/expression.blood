@@ -1,0 +1,239 @@
+namespace quarry
+
+priv const MAX_DEPTH: u64 = 200
+priv const NOT_RANK: u64 = 3
+priv const TEST_RANK: u64 = 4
+priv const TIGHTEST_RANK: u64 = 8
+
+priv const OPERATORS: [(str, Binary, u64); 15] = [
+    ("or", .Or, 1),
+    ("and", .And, 2),
+    ("=", .Equal, TEST_RANK),
+    ("<>", .Unequal, TEST_RANK),
+    ("!=", .Unequal, TEST_RANK),
+    ("like", .Like, TEST_RANK),
+    ("<", .Less, 5),
+    ("<=", .LessEqual, 5),
+    (">", .Greater, 5),
+    (">=", .GreaterEqual, 5),
+    ("+", .Add, 6),
+    ("-", .Subtract, 6),
+    ("*", .Multiply, 7),
+    ("/", .Divide, 7),
+    ("%", .Remainder, 7),
+]
+
+fn Parser.expression(mut p: Parser) -> Expr fails { Error } {
+    let e = p.operators(1, 0)?
+    if e.fits(MAX_DEPTH) { e } else { fail .Invalid("the expression is nested too deeply") }
+}
+
+fn Expr.fits(e: Expr, room: u64) -> bool {
+    if room == 0 { return false }
+    let rest = room - 1
+    match e {
+        .Literal(_) | .Parameter(_) | .Column(_) | .Rank { .. } => true,
+        .Unary { value, .. } => value.fits(rest),
+        .Binary { left, right, .. } => left.fits(rest) && right.fits(rest),
+        .Between { value, low, high } => value.fits(rest) && low.fits(rest) && high.fits(rest),
+        .In { value, options } => value.fits(rest) && options.all { o => o.fits(rest) },
+        .Case { arms, otherwise } => arms.all({ arm => arm.0.fits(rest) && arm.1.fits(rest) }) && optional_fits(otherwise, rest),
+        .Aggregate { argument, filter, .. } => optional_fits(argument, rest) && optional_fits(filter, rest),
+        .Neighbor { value, fallback, .. } => value.fits(rest) && optional_fits(fallback, rest),
+    }
+}
+
+priv fn optional_fits(e: Option<Expr>, room: u64) -> bool {
+    if e is .Some(some) { some.fits(room) } else { true }
+}
+
+fn Parser.operators(mut p: Parser, minimum: u64, depth: u64) -> Expr fails { Error } {
+    if depth > MAX_DEPTH { fail .Invalid("the expression is nested too deeply") }
+    let left = p.operand(depth)?
+    loop {
+        let next = p.operator()
+        if next is .Some(found) && found.1 >= minimum {
+            p.next += 1
+            left = .Binary { op: found.0, left, right: p.operators(found.1 + 1, depth + 1)? }
+            continue
+        }
+        if minimum > TEST_RANK || !(p.sees("not") || p.sees("between") || p.sees("in") || p.sees("is")) { return left }
+        left = p.test(move left, depth)?
+    }
+}
+
+fn Parser.operator(p: Parser) -> Option<(Binary, u64)> {
+    for known in OPERATORS {
+        if p.sees(known.0) { return .Some((known.1, known.2)) }
+    }
+    .None
+}
+
+fn Parser.test(mut p: Parser, move value: Expr, depth: u64) -> Expr fails { Error } {
+    if p.take("is") {
+        let negated = p.take("not")
+        p.expect("null")?
+        return negate(.Unary { op: .IsNull, value }, negated)
+    }
+    let negated = p.take("not")
+    if p.take("between") {
+        let low = p.operators(TEST_RANK + 1, depth + 1)?
+        p.expect("and")?
+        return negate(.Between { value, low, high: p.operators(TEST_RANK + 1, depth + 1)? }, negated)
+    }
+    if p.take("in") {
+        p.expect("(")?
+        if p.take(")") { return negate(.In { value, options: [] }, negated) }
+        let options = p.list { p => p.operators(1, depth + 1)? }?
+        p.expect(")")?
+        return negate(.In { value, options }, negated)
+    }
+    if !p.take("like") { fail p.expected("IN, BETWEEN or LIKE") }
+    negate(.Binary { op: .Like, left: value, right: p.operators(TEST_RANK + 1, depth + 1)? }, negated)
+}
+
+priv fn negate(move e: Expr, negated: bool) -> Expr {
+    if negated { .Unary { op: .Not, value: e } } else { e }
+}
+
+fn Parser.operand(mut p: Parser, depth: u64) -> Expr fails { Error } {
+    if p.take("-") {
+        if p.lexemes[p.next].token is .Number(_) { return .Literal(.Integer(p.integer(true)?)) }
+        return .Unary { op: .Negate, value: p.operators(TIGHTEST_RANK, depth + 1)? }
+    }
+    if p.take("not") { return .Unary { op: .Not, value: p.operators(NOT_RANK, depth + 1)? } }
+    if p.take("(") {
+        let inner = p.operators(1, depth + 1)?
+        p.expect(")")?
+        return inner
+    }
+    if p.take("case") { return p.case(depth + 1)? }
+    if p.take("null") { return .Literal(.Null) }
+    match p.lexemes[p.next].token {
+        .Number(_) => return .Literal(.Integer(p.integer(false)?)),
+        .Text(text) => {
+            let value: Value = .Text(text.clone())
+            p.next += 1
+            return .Literal(value)
+        }
+        .Parameter => {
+            p.next += 1
+            p.parameters += 1
+            return .Parameter(p.parameters - 1)
+        }
+        .Word("from") | .Symbol(_) | .End => fail p.expected("an expression"),
+        .Word(_) | .Name(_) => {}
+    }
+    if p.lexemes[p.next].token is .Word(_) && p.lexemes[p.next + 1].token == .Symbol("(") {
+        let function = p.name()?
+        p.expect("(")?
+        return p.call(function, depth + 1)?
+    }
+    .Column(p.column_name()?)
+}
+
+fn Parser.case(mut p: Parser, depth: u64) -> Expr fails { Error } {
+    let arms: Vec<(Expr, Expr)> = []
+    p.expect("when")?
+    loop {
+        let condition = p.operators(1, depth)?
+        p.expect("then")?
+        arms.push((condition, p.operators(1, depth)?))
+        if !p.take("when") { break }
+    }
+    let otherwise: Option<Expr> = if p.take("else") { .Some(p.operators(1, depth)?) } else { .None }
+    p.expect("end")?
+    .Case { arms, otherwise }
+}
+
+priv const UNARY_CALLS: [(str, Unary); 5] = [
+    ("abs", .Abs), ("lower", .Lower), ("upper", .Upper), ("trim", .Trim), ("length", .Length),
+]
+
+priv const AGGREGATES: [(str, Function); 4] = [("count", .Count), ("sum", .Sum), ("min", .Min), ("max", .Max)]
+
+priv const RANKINGS: [Ranking; 3] = [.RowNumber, .Rank, .DenseRank]
+
+fn Parser.call(mut p: Parser, name: str, depth: u64) -> Expr fails { Error } {
+    for known in UNARY_CALLS {
+        if known.0 == name {
+            let value = p.operators(1, depth)?
+            p.expect(")")?
+            return .Unary { op: known.1, value }
+        }
+    }
+    for known in AGGREGATES {
+        if known.0 == name { return p.aggregate(known.1, depth)? }
+    }
+    for kind in RANKINGS {
+        if kind.name() == name {
+            p.expect(")")?
+            return .Rank { kind, over: p.over()? }
+        }
+    }
+    match name {
+        "lag" => p.neighbor(.Lag, depth)?,
+        "lead" => p.neighbor(.Lead, depth)?,
+        "nullif" => {
+            let left = p.operators(1, depth)?
+            p.expect(",")?
+            let right = p.operators(1, depth)?
+            p.expect(")")?
+            .Binary { op: .NullIf, left, right }
+        }
+        "coalesce" => {
+            let value = p.operators(1, depth)?
+            p.expect(",")?
+            for other in p.list({ p => p.operators(1, depth)? })? {
+                value = .Binary { op: .Coalesce, left: value, right: other.clone() }
+            }
+            p.expect(")")?
+            value
+        }
+        _ => fail .Missing { kind: .Function, name: name.clone() },
+    }
+}
+
+fn Parser.aggregate(mut p: Parser, function: Function, depth: u64) -> Expr fails { Error } {
+    let distinct = p.take("distinct")
+    let argument: Option<Expr> = if !distinct && function is .Count && p.take("*") {
+        .None
+    } else {
+        .Some(p.operators(1, depth)?)
+    }
+    p.expect(")")?
+    let filter: Option<Expr> = .None
+    if p.take("filter") {
+        p.expect_all(["(", "where"])?
+        filter = .Some(p.operators(1, depth)?)
+        p.expect(")")?
+    }
+    .Aggregate { function, distinct, argument, filter }
+}
+
+fn Parser.neighbor(mut p: Parser, side: Side, depth: u64) -> Expr fails { Error } {
+    let value = p.operators(1, depth)?
+    let offset: u64 = 1
+    let fallback: Option<Expr> = .None
+    if p.take(",") {
+        offset = p.natural()?
+        if p.take(",") { fallback = .Some(p.operators(1, depth)?) }
+    }
+    p.expect(")")?
+    .Neighbor { side, value, offset, fallback, over: p.over()? }
+}
+
+fn Parser.over(mut p: Parser) -> Over fails { Error } {
+    p.expect_all(["over", "("])?
+    let partition: Vec<Name> = []
+    if p.take("partition") {
+        p.expect("by")?
+        partition = p.list { p => p.column_name()? }?
+    }
+    let order: Vec<OrderKey> = if p.take("order") { p.order_keys()? } else { [] }
+    p.expect(")")?
+    for key in order {
+        if key.by is .Position(_) { fail .Invalid("a window is ordered by column names, not positions") }
+    }
+    Over { partition, order }
+}

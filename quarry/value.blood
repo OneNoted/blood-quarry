@@ -1,0 +1,117 @@
+namespace quarry
+
+@derive(Eq, Ord, Hash, Show)
+pub enum Value {
+    Null
+    Integer(i64)
+    Text(str)
+}
+
+@derive(Copy, Eq, Show)
+pub enum Type { Any, Integer, Text }
+
+priv const TYPES: [Type; 3] = [.Any, .Integer, .Text]
+
+pub fn Type.name(t: Type) -> str {
+    match t {
+        .Any => "any",
+        .Integer => "integer",
+        .Text => "text",
+    }
+}
+
+fn Type.from_name(name: str) -> Type fails { Error } {
+    for t in TYPES {
+        if name.eq_ignore_ascii_case(t.name()) { return t }
+    }
+    fail .Missing { kind: .Type, name: name.clone() }
+}
+
+fn Type.accepts(t: Type, value: Value) -> bool {
+    t is .Any || value is .Null || t == value.kind()
+}
+
+pub fn Value.kind(v: Value) -> Type {
+    match v {
+        .Null => .Any,
+        .Integer(_) => .Integer,
+        .Text(_) => .Text,
+    }
+}
+
+pub fn Value.from_cell(text: str) -> Value {
+    if text.is_empty() { return .Null }
+    let n = std.num.parse_i64(text) ?? return .Text(text.clone())
+    if "$n" == text { .Integer(n) } else { .Text(text.clone()) }
+}
+
+pub fn Value.from_bool(yes: bool) -> Value { .Integer(if yes { 1 } else { 0 }) }
+
+fn Value.count(n: u64) -> Value { .Integer(n.to_i64()) }
+
+pub fn Value.push_cell(v: Value, mut out: std.bytes.Bytes) {
+    match v {
+        .Null => {}
+        .Integer(n) => out.push_i64(n),
+        .Text(text) => {
+            let plain = Value.from_cell(text) is .Text(_) && !csv.needs_quotes(text, csv.Options.rfc4180())
+            if plain { out.push_str(text) } else { push_quoted(mut out, text, "\"") }
+        }
+    }
+}
+
+fn Value.push_sql(v: Value, mut out: std.bytes.Bytes) {
+    match v {
+        .Null => out.push_str("NULL"),
+        .Integer(n) => out.push_i64(n),
+        .Text(text) => push_quoted(mut out, text, "'"),
+    }
+}
+
+priv fn push_quoted(mut out: std.bytes.Bytes, text: str, mark: str) {
+    out.push_str(mark)
+    out.push_str(text.replace(mark, "$mark$mark"))
+    out.push_str(mark)
+}
+
+fn Value.integer(v: Value) -> i64 fails { Error } {
+    if v is .Integer(n) { n } else { fail .Mismatch { needed: .Integer, found: v.clone() } }
+}
+
+fn Value.text(v: Value) -> str fails { Error } {
+    if v is .Text(text) { text.clone() } else { fail .Mismatch { needed: .Text, found: v.clone() } }
+}
+
+fn Value.truth(v: Value) -> Option<bool> fails { Error } {
+    match v {
+        .Null => .None,
+        .Integer(n) => .Some(n != 0),
+        .Text(_) => fail .Mismatch { needed: .Integer, found: v.clone() },
+    }
+}
+
+impl std.Json for Value {
+    fn to_json(v: Value, mut out: [u8], mut at: u64) {
+        match v {
+            .Null => std.json.put(mut out, mut at, "null"),
+            .Integer(n) => std.Json.to_json(n, mut out, mut at),
+            .Text(text) => std.json.put_str(mut out, mut at, text),
+        }
+    }
+
+    fn from_json(bytes: [u8], mut at: u64) -> Value fails { std.json.Bad } { Value.from_json_at(bytes, mut at, 0)? }
+
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Value fails { std.json.Bad } {
+        let start = std.json.skip_ws(bytes, at)
+        if start < bytes.len() && bytes[start] == '"' { return .Text(std.json.get_str(bytes, mut at)?) }
+        let number: Option<i64> = std.Json.from_json_at(bytes, mut at, depth)?
+        if number is .Some(n) { .Integer(n) } else { .Null }
+    }
+
+    fn absent() -> Value fails { std.json.Bad } { .Null }
+}
+
+pub fn Value.from_quoted_cell(text: str) -> Value {
+    if text.len() < 2 || !text.starts_with("\"") || !text.ends_with("\"") { return Value.from_cell(text) }
+    .Text(text[1..text.len() - 1].clone().replace("\"\"", "\""))
+}

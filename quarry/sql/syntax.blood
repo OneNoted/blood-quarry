@@ -1,0 +1,209 @@
+namespace quarry
+
+pub struct Script {
+    statements: Vec<Statement>
+    pub parameters: u64
+}
+
+enum Statement {
+    Query(Query)
+    Explain { query: Compound, analyze: bool }
+    ShowTables
+    ShowIndexes
+    ShowReferences
+    ShowCreate { table: str }
+    Describe { table: str }
+    CreateTable { name: str, columns: Vec<Column> }
+    CreateTableAs { name: str, query: Query }
+    CreateIndex { name: str, table: str, column: str, method: Method }
+    DropTable { name: str }
+    DropIndex { name: str }
+    Alter { table: str, change: Change }
+    Insert { table: str, columns: Option<Vec<str>>, source: Source }
+    Update { table: str, changes: Vec<Assignment>, filter: Option<Expr> }
+    Delete { table: str, filter: Option<Expr> }
+    Begin
+    Commit
+    Rollback
+    Savepoint { name: str }
+    Release { name: str }
+    RollbackTo { name: str }
+}
+
+enum Change {
+    Add(Column)
+    Drop(str)
+    Rename { from: str, to: str }
+    RenameTable(str)
+    SetDefault { column: str, value: Option<Value> }
+    SetRequired { column: str, required: bool }
+}
+
+enum Source { Values(Vec<Vec<Option<Expr>>>), Query(Query) }
+
+struct Assignment { column: str, value: Expr }
+
+struct Query { common: Vec<Common>, body: Compound }
+
+struct Common { name: str, query: Compound }
+
+struct Compound {
+    first: Select
+    rest: Vec<Branch>
+    order: Vec<OrderKey>
+    limit: Option<u64>
+    offset: u64
+}
+
+struct Branch { operator: SetOperator, select: Select }
+
+@derive(Copy, Eq)
+enum SetOperator { Union, UnionAll, Intersect, Except }
+
+struct Select {
+    distinct: bool
+    items: Vec<Item>
+    from: From
+    joins: Vec<Join>
+    filter: Option<Expr>
+    groups: Vec<Name>
+    having: Option<Expr>
+}
+
+enum Item { All, AllOf(str), Expr { value: Expr, alias: Option<str> } }
+
+struct From { table: str, label: str }
+
+struct Join { from: From, outer: bool, left: Name, right: Name }
+
+struct Name { table: Option<str>, column: str }
+
+struct OrderKey { by: OrderBy, descending: bool, nulls_first: bool }
+
+enum OrderBy { Position(u64), Name(Name) }
+
+struct Over { partition: Vec<Name>, order: Vec<OrderKey> }
+
+enum Expr {
+    Literal(Value)
+    Parameter(u64)
+    Column(Name)
+    Unary { op: Unary, value: Expr }
+    Binary { op: Binary, left: Expr, right: Expr }
+    Between { value: Expr, low: Expr, high: Expr }
+    In { value: Expr, options: Vec<Expr> }
+    Case { arms: Vec<(Expr, Expr)>, otherwise: Option<Expr> }
+    Aggregate { function: Function, distinct: bool, argument: Option<Expr>, filter: Option<Expr> }
+    Rank { kind: Ranking, over: Over }
+    Neighbor { side: Side, value: Expr, offset: u64, fallback: Option<Expr>, over: Over }
+}
+
+@derive(Copy, Eq)
+enum Unary { Negate, Not, IsNull, Abs, Lower, Upper, Trim, Length }
+
+@derive(Copy, Eq)
+enum Binary {
+    Or
+    And
+    Equal
+    Unequal
+    Like
+    Less
+    LessEqual
+    Greater
+    GreaterEqual
+    Add
+    Subtract
+    Multiply
+    Divide
+    Remainder
+    Coalesce
+    NullIf
+}
+
+@derive(Copy, Eq)
+enum Function { Count, Sum, Min, Max }
+
+@derive(Copy, Eq)
+enum Ranking { RowNumber, Rank, DenseRank }
+
+@derive(Copy, Eq)
+enum Side { Lag, Lead }
+
+fn Ranking.name(r: Ranking) -> str {
+    match r {
+        .RowNumber => "row_number",
+        .Rank => "rank",
+        .DenseRank => "dense_rank",
+    }
+}
+
+fn Side.name(s: Side) -> str {
+    match s {
+        .Lag => "lag",
+        .Lead => "lead",
+    }
+}
+
+fn Name.text(n: Name) -> str {
+    if n.table is .Some(table) { "$table.${n.column}" } else { n.column.clone() }
+}
+
+fn Statement.is_read_only(s: Statement) -> bool {
+    match s {
+        .Query(_) | .Explain { .. } | .ShowTables | .ShowIndexes | .ShowReferences | .ShowCreate { .. } | .Describe { .. } => true,
+        _ => false,
+    }
+}
+
+pub fn Script.is_read_only(s: Script) -> bool { s.statements.all { each => each.is_read_only() } }
+
+pub fn Script.tables(s: Script) -> Vec<str> {
+    let made: Vec<str> = []
+    let used: Vec<str> = []
+    for statement in s.statements {
+        match statement {
+            .Query(query) => query.collect_tables(made, mut used),
+            .Explain { query, .. } => query.collect_tables(made, mut used),
+            .Insert { table, source, .. } => {
+                note_table(table, made, mut used)
+                if source is .Query(query) { query.collect_tables(made, mut used) }
+            }
+            .CreateTableAs { name, query } => {
+                query.collect_tables(made, mut used)
+                made.push(name.clone())
+            }
+            .CreateTable { name, .. } => made.push(name.clone()),
+            .Update { table, .. } | .Delete { table, .. } | .Alter { table, .. } => note_table(table, made, mut used),
+            .CreateIndex { table, .. } | .DropTable(table) => note_table(table, made, mut used),
+            .ShowCreate(table) | .Describe(table) => note_table(table, made, mut used),
+            _ => {}
+        }
+    }
+    used
+}
+
+priv fn note_table(name: str, made: [str], mut used: Vec<str>) {
+    for known in made { if known.eq_ignore_ascii_case(name) { return } }
+    for known in used { if known.eq_ignore_ascii_case(name) { return } }
+    used.push(name.clone())
+}
+
+fn Query.collect_tables(q: Query, made: [str], mut used: Vec<str>) {
+    let known = made.to_vec()
+    for common in q.common {
+        common.query.collect_tables(known, mut used)
+        known.push(common.name.clone())
+    }
+    q.body.collect_tables(known, mut used)
+}
+
+fn Compound.collect_tables(c: Compound, made: [str], mut used: Vec<str>) {
+    c.first.collect_tables(made, mut used)
+    for branch in c.rest { branch.select.collect_tables(made, mut used) }
+}
+
+fn Select.collect_tables(s: Select, made: [str], mut used: Vec<str>) {
+    note_table(s.from.table, made, mut used)
+    for join in s.joins { note_table(join.from.table, made, mut used) }
+}

@@ -1,0 +1,33 @@
+namespace quarry
+
+test "a tree skips distant leaves and follows runs of equal keys" {
+    let rows: Vec<Vec<Value>> = [[.Integer(((399 - i) / 20).to_i64())] for i in 0..400]
+    let tree = Index.build(0, rows, .BTree)
+    assert tree.leaf_pages() == 25
+    let exact = tree.seek(Bounds.exactly(.Integer(5)), rows)
+    let expected: Vec<u64> = [i for i in 280..300]
+    assert exact.rows == expected && exact.branches == 2 && exact.leaves <= 3
+    let open = Bounds { low: .Some(Bound { value: .Integer(5), open: true }), high: .Some(Bound { value: .Integer(7), open: true }) }
+    let between = tree.seek(open, rows)
+    assert between.rows.len() == 20 && between.rows[0] == 260
+    assert tree.seek(Bounds { low: .Some(Bound { value: .Integer(30) }) }, rows).leaves == 0
+}
+
+test "a tree leaves out nulls and orders integers before text" {
+    let table = Table.from_csv("t", "v\n1\n\n\"1\"\n-1")?
+    let expected: Vec<u64> = [3, 0, 2]
+    assert Index.build(0, table.rows, .BTree).seek(Bounds {}, table.rows).rows == expected
+    assert Index.build(0, [], .BTree).leaf_pages() == 0
+}
+
+test "both kinds of index find the same rows in file order" {
+    let table = Table.from_csv("t", "v\n2\n1\n2\n\n\"2\"\n2")?
+    let expected: Vec<u64> = [0, 2, 5]
+    for method in [Method.Hash, Method.BTree] {
+        let index = Index.build(0, table.rows, method)
+        assert index.find(.Integer(2), table.rows) == expected
+        assert index.find(.Null, table.rows).is_empty()
+        assert !index.contains(.Integer(3), table.rows)
+        assert !index.is_unique(table.rows)
+    }
+}

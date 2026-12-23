@@ -1,0 +1,182 @@
+namespace quarry
+
+fn Database.change(mut db: Database, statement: Statement, parameters: [Value]) fails { Error } {
+    match statement {
+        .CreateTable { name, columns } => db.create(Table { name: name.clone(), columns: columns.clone(), rows: [] })?,
+        .CreateTableAs { name, query } => {
+            let reader = db.reader(parameters)
+            let result = reader.query(query)?
+            db.create(result.into_table(name)?)?
+        }
+        .CreateIndex { name, table, column, method } => db.create_index(name, table, column, method)?,
+        .DropTable(name) => {
+            let at = db.locate(name)?
+            let _ = db.tables.try_remove(at)
+        }
+        .DropIndex(name) => db.drop_index(name)?,
+        .Alter { table, change } => db.alter(table, change)?,
+        .Insert { table, columns, source } => db.insert(table, columns, source, parameters)?,
+        .Update { table, changes, filter } => db.update(table, changes, filter, parameters)?,
+        .Delete { table, filter } => db.delete(table, filter, parameters)?,
+        _ => {}
+    }
+}
+
+fn Database.reader(db: Database, parameters: [Value]) -> Reader from { db, parameters } {
+    Reader { tables: db.tables, parameters }
+}
+
+priv fn Database.insert(mut db: Database, table: str, columns: Option<Vec<str>>, source: Source, parameters: [Value]) fails { Error } {
+    let at = db.locate(table)?
+    let targets: Vec<u64> = if columns is .Some(names) {
+        db.tables[at].targets(names)?
+    } else {
+        [i for i in 0..db.tables[at].columns.len()]
+    }
+    let rows: Vec<Vec<Value>> = match source {
+        .Query(query) => {
+            let reader = db.reader(parameters)
+            let result = reader.query(query)?
+            if result.fields.len() != targets.len() {
+                fail .Invalid("the query returns ${result.fields.len()} columns for ${targets.len()} targets")
+            }
+            result.rows
+        }
+        .Values(rows) => {
+            let blank = db.tables[at].blank_row()
+            [constant_row(row, targets, blank, parameters)? for row in rows]
+        }
+    }
+    db.tables[at].insert(targets, rows)?
+}
+
+priv fn constant_row(row: [Option<Expr>], targets: [u64], blank: [Value], parameters: [Value]) -> Vec<Value> fails { Error } {
+    if row.len() != targets.len() { fail .Invalid("a row has ${row.len()} values for ${targets.len()} columns") }
+    let scope = Scope { fields: [], parameters }
+    let values: Vec<Value> = []
+    for i in 0..row.len() {
+        values.push(if row[i] is .Some(e) { scope.bind_row(e, "VALUES")?.evaluate([])? } else { blank[targets[i]].clone() })
+    }
+    values
+}
+
+priv fn Database.update(mut db: Database, table: str, changes: [Assignment], condition: Option<Expr>, parameters: [Value]) fails { Error } {
+    let at = db.locate(table)?
+    let fields = db.tables[at].fields(db.tables[at].name)
+    let scope = Scope { fields, parameters }
+    let names: Vec<str> = [c.column.clone() for c in changes]
+    let targets = db.tables[at].targets(names)?
+    let values: Vec<Scalar> = [scope.bind_row(c.value, "SET")? for c in changes]
+    let filter = scope.bind_filter(condition)?
+    for row in mut db.tables[at].rows {
+        if filter is .Some(kept) && !kept.holds(row)? { continue }
+        let updated: Vec<Value> = [v.evaluate(row)? for v in values]
+        for i in 0..targets.len() { row[targets[i]] = updated[i].clone() }
+    }
+    db.tables[at].check_and_index(0)?
+}
+
+priv fn Database.delete(mut db: Database, table: str, condition: Option<Expr>, parameters: [Value]) fails { Error } {
+    let at = db.locate(table)?
+    let fields = db.tables[at].fields(db.tables[at].name)
+    let filter = Scope { fields, parameters }.bind_filter(condition)?
+    let rows = std.mem.take(mut db.tables[at].rows)
+    if filter is .Some(doomed) {
+        rows.retain { row => !doomed.holds(row)? }
+        db.tables[at].rows = rows
+    }
+    db.tables[at].reindex()?
+}
+
+priv fn Scope.bind_filter(s: Scope, filter: Option<Expr>) -> Option<Scalar> fails { Error } {
+    if filter is .Some(e) { .Some(s.bind_row(e, "WHERE")?) } else { .None }
+}
+
+fn Database.create_index(mut db: Database, name: str, table: str, column: str, method: Method) fails { Error } {
+    if name.is_empty() { fail .Invalid("an index needs a name") }
+    if db.index_position(name) is .Some(_) { fail .Taken { kind: .Index, name: name.clone() } }
+    let at = db.locate(table)?
+    let slot = db.tables[at].column(column)?
+    if db.tables[at].index_on(slot) is .Some(index) {
+        fail .Taken { kind: .Index, name: db.tables[at].index_name(index) }
+    }
+    db.tables[at].columns[slot].index = .Some(NamedIndex { name: name.clone(), method })
+    db.tables[at].reindex()?
+}
+
+priv fn Database.drop_index(mut db: Database, name: str) fails { Error } {
+    let .Some(found) = db.index_position(name) else { fail .Missing { kind: .Index, name: name.clone() } }
+    db.tables[found.0].columns[found.1].index = .None
+    db.tables[found.0].reindex()?
+}
+
+priv fn Database.index_position(db: Database, name: str) -> Option<(u64, u64)> {
+    for i in 0..db.tables.len() {
+        for j in 0..db.tables[i].columns.len() {
+            if db.tables[i].columns[j].index is .Some(index) && index.name.eq_ignore_ascii_case(name) { return .Some((i, j)) }
+        }
+    }
+    .None
+}
+
+priv fn Database.alter(mut db: Database, table: str, change: Change) fails { Error } {
+    let at = db.locate(table)?
+    match change {
+        .RenameTable(to) => {
+            if (db.position(to) ?? at) != at { fail .Taken { kind: .Table, name: to.clone() } }
+            let from = db.tables[at].name.clone()
+            db.tables[at].name = to.clone()
+            db.rename_links(from, .None, to)
+        }
+        .Rename { from, to } => {
+            let slot = db.tables[at].column(from)?
+            if (db.tables[at].find(to) ?? slot) != slot { fail .Taken { kind: .Column, name: to.clone() } }
+            db.tables[at].columns[slot].name = to.clone()
+            let source = db.tables[at].name.clone()
+            db.rename_links(source, .Some(from.clone()), to)
+            db.tables[at].check_and_index(0)?
+        }
+        .Add(column) => {
+            db.tables[at].columns.push(column.clone())
+            for row in mut db.tables[at].rows { row.push(column.fallback.clone() ?? .Null) }
+            db.tables[at].check_definition()?
+            db.tables[at].check_and_index(0)?
+        }
+        .Drop(name) => db.tables[at].drop_column(name)?,
+        .SetDefault { column, value } => {
+            let slot = db.tables[at].column(column)?
+            db.tables[at].columns[slot].fallback = value.clone()
+            db.tables[at].check_definition()?
+        }
+        .SetRequired { column, required } => {
+            let slot = db.tables[at].column(column)?
+            if db.tables[at].columns[slot].key is .Primary && !required { fail .Invalid("a primary key is always NOT NULL") }
+            db.tables[at].columns[slot].required = required
+            db.tables[at].check_and_index(0)?
+        }
+    }
+}
+
+priv fn Table.drop_column(mut t: Table, name: str) fails { Error } {
+    let slot = t.column(name)?
+    if t.columns.len() == 1 { fail .Invalid("a table keeps at least one column") }
+    if t.index_on(slot) is .Some(_) { fail .Invalid("$name has an index: drop that first") }
+    let _ = t.columns.try_remove(slot)
+    for row in mut t.rows { let _ = row.try_remove(slot) }
+    t.check_and_index(0)?
+}
+
+priv fn Database.rename_links(mut db: Database, table: str, column: Option<str>, to: str) {
+    for child in mut db.tables {
+        for each in mut child.columns {
+            let .Some(link) = each.parent.clone() else { continue }
+            if !link.table.eq_ignore_ascii_case(table) { continue }
+            if column is .Some(name) {
+                if !link.column.eq_ignore_ascii_case(name) { continue }
+                each.parent = .Some(Reference { table: link.table.clone(), column: to.clone() })
+            } else {
+                each.parent = .Some(Reference { table: to.clone(), column: link.column.clone() })
+            }
+        }
+    }
+}

@@ -1,0 +1,90 @@
+namespace quarry
+
+pub enum Error {
+    Syntax { expected: str, at: u64 }
+    Invalid { rule: str }
+    Missing { kind: Kind, name: str }
+    Taken { kind: Kind, name: str }
+    Ambiguous { column: str }
+    Mismatch { needed: Type, found: Value }
+    Overflow
+    Parameters { needed: u64, given: u64 }
+    Refused { column: str, reason: Refusal }
+    Csv { table: str, error: csv.Error }
+    Ragged { table: str, record: u64, fields: u64, columns: u64 }
+    Damaged { reason: str }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Table, Column, Index, Savepoint, Function, Type }
+
+pub enum Refusal {
+    Null
+    Duplicate
+    Check
+    Type { needed: Type, found: Type }
+    Orphan { parent: str }
+}
+
+fn Kind.name(k: Kind) -> str {
+    match k {
+        .Table => "table",
+        .Column => "column",
+        .Index => "index",
+        .Savepoint => "savepoint",
+        .Function => "function",
+        .Type => "type",
+    }
+}
+
+priv fn Value.describe(v: Value) -> str {
+    match v {
+        .Null => "null",
+        .Integer(n) => "$n",
+        .Text(text) if text.len() > 40 => "text '${text[..text.floor_char_boundary(40)]}...'",
+        .Text(text) => "text '$text'",
+    }
+}
+
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .Syntax { expected, at } => "expected $expected at byte $at",
+        .Invalid(rule) => rule.clone(),
+        .Missing { kind, name } => "no such ${kind.name()}: $name",
+        .Taken { kind, name } => "${kind.name()} already exists: $name",
+        .Ambiguous(column) => "ambiguous column: $column",
+        .Mismatch { needed, found } => "expected ${needed.name()}, found ${found.describe()}",
+        .Overflow => "integer overflow",
+        .Parameters { needed, given } => "the statement has $needed parameters, but $given values were given",
+        .Refused { column, reason } => match reason {
+            .Null => "$column cannot be null",
+            .Duplicate => "$column already has this value",
+            .Check => "$column fails its CHECK",
+            .Type { needed, found } => "$column holds ${needed.name()}, not ${found.name()}",
+            .Orphan(parent) => "$column refers to a value that is not in $parent",
+        },
+        .Csv { table, error } => "$table: ${describe_csv(error)}",
+        .Ragged { table, record, fields, columns } => "$table: record $record has $fields fields, expected $columns",
+        .Damaged(reason) => "damaged database: $reason",
+    }
+}
+
+pub fn Error.explain(e: Error, sql: str) -> str {
+    let .Syntax { expected, at } = e else { return e.message() }
+    let before: view str = sql[..at]
+    let start = if (try before.rfind("\n")).ok() is .Some(newline) { newline + 1 } else { 0 }
+    let end = sql.find_from("\n", at) ?? sql.len()
+    let line = before.count("\n") + 1
+    let indent = " ".repeat(char_count(sql[start..at]))
+    "line $line: expected $expected\n  ${sql[start..end]}\n  $indent^"
+}
+
+priv fn describe_csv(error: csv.Error) -> str {
+    match error {
+        .UnclosedQuote { line, .. } => "unclosed quote on line $line",
+        .BareQuote { line, .. } => "quote inside an unquoted field on line $line",
+        .TrailingAfterQuote { line, .. } => "text after a closing quote on line $line",
+        .FieldTooLarge { line, .. } => "field too large on line $line",
+        .TooManyFields { line, .. } => "too many fields on line $line",
+    }
+}
