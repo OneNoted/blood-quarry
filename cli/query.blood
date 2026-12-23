@@ -5,14 +5,16 @@ priv fn query_files(sql: str, files: [str], parameters: [quarry.Value]) -> Vec<q
     let script = parse_script(sql)?
     let db = quarry.Database.new()
     for pair in match_files(script.tables(), files)? { let _ = db.import_csv(pair.0, read_text(pair.1)?)? }
-    try { db.execute(script, parameters)? } catch { error => fail .Sql { sql: sql.clone(), error } }
+    let results = try { db.execute(script, parameters)? } catch { error => fail .Sql { sql: sql.clone(), error } }
+    if results.is_empty() && !files.is_empty() { fail .Usage("CSV files are never changed: add a SELECT to see what the SQL does") }
+    results
 }
 
-priv fn query_database(path: str, sql: str, parameters: [quarry.Value]) -> Vec<quarry.ResultSet>
+priv fn query_database(path: str, sql: str, parameters: [quarry.Value], read_only: bool) -> Vec<quarry.ResultSet>
     needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
     let script = parse_script(sql)?
     try {
-        if script.is_read_only() {
+        if read_only || script.is_read_only() {
             open_database(path)?.answer(script, parameters)?
         } else {
             change_database(path, .Execute { script, parameters: parameters.to_vec() })?
@@ -30,7 +32,7 @@ priv fn parse_script(sql: str) -> quarry.Script fails { Fault } {
 priv fn match_files(tables: Vec<str>, files: [str]) -> Vec<(str, str)> fails { Fault } {
     if tables.len() != files.len() {
         let names = if tables.is_empty() { "no tables" } else { std.text.join(tables, ", ") }
-        fail .Usage("the SQL reads $names: give one CSV file for each, not ${files.len()}")
+        fail .Usage("the SQL reads $names, and there ${if files.len() == 1 { "is 1 file" } else { "are ${files.len()} files" }}: give one file for each")
     }
     let free = files.to_vec()
     if free.count({ file => file == "-" }) > 1 { fail .Usage("only one of the files can be standard input") }

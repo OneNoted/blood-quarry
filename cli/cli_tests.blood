@@ -45,7 +45,7 @@ test "names that fit no file take the rest in order" {
         let sql = "select o.id from o left join r on o.region = r.region where r.manager is null"
         assert quarry([sql.clone(), "orders.csv", "regions.csv"])?.out == "id\n4\n"
         let missing = quarry([sql.clone(), "orders.csv"])?
-        assert missing.code == 2 && missing.err == "quarry: the SQL reads o, r: give one CSV file for each, not 1\n"
+        assert missing.code == 2 && missing.err == "quarry: the SQL reads o, r, and there is 1 file: give one file for each\n"
         assert quarry([sql, "-", "-"])?.err == "quarry: only one of the files can be standard input\n"
     }
 }
@@ -60,6 +60,20 @@ test "standard input is a file and results have formats" {
         assert quarry(["-f", "table", "select id from t limit 1; show tables", "orders.csv"])?.out == "id\n──\n 1\n\ntable  columns  rows\n─────  ───────  ────\nt            3     4\n"
         std.sys.Stdio.Capture.set_tty(true)
         assert quarry(["select id from t limit 1", "orders.csv"])?.out == "id\n──\n 1\n"
+    }
+}
+
+test "SQL that would change a file it cannot change says so" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_samples()?
+        let silent = quarry(["update orders set units = 1", "orders.csv"])?
+        assert silent.code == 2 && silent.err == "quarry: CSV files are never changed: add a SELECT to see what the SQL does\n"
+        assert quarry(["update orders set units = 1; select sum(units) as n from orders", "orders.csv"])?.out == "n\n4\n"
+        assert std.sys.Fs.read_text("orders.csv")? == ORDERS
+        assert quarry(["import", "x.qdb", "t", "orders.csv"])?.code == 0
+        let refused = quarry(["db", "--read-only", "x.qdb", "delete from t"])?
+        assert refused.code == 2 && refused.err == "quarry: this script changes the database\n"
+        assert quarry(["db", "--read-only", "x.qdb", "select count(*) as n from t"])?.out == "n\n4\n"
     }
 }
 
@@ -86,13 +100,23 @@ test "a mistake in the SQL is shown in its place" {
 test "files that cannot be read are named" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         let missing = quarry(["select x from t", "nope.csv"])?
-        assert missing.code == 1 && missing.err == "quarry: nope.csv: no such file\n"
+        assert missing.code == 1 && missing.err == "quarry: nope.csv: no such file or folder\n"
         std.sys.Fs.write("bad.csv", b"a\n\xff")?
         let bad = quarry(["normalize", "bad.csv"])?
         assert bad.code == 2 && bad.err == "quarry: bad.csv is not UTF-8 text\n"
         assert quarry(["db", "nope.qdb", "show tables"])?.code == 1
         assert !std.sys.Fs.exists("nope.qdb")?
         assert !std.sys.Fs.exists("nope.qdb.lock")?
+    }
+}
+
+test "a database in a folder that is not there is refused by the folder's name" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let result = quarry(["db", "nope/x.qdb", "create table t(n integer)"])?
+        assert result.code == 1 && result.err == "quarry: nope: no such file or folder\n"
+        assert quarry(["normalize", "-"])?.out == ""
+        std.sys.Stdio.Capture.feed_text("a,\"b")
+        assert quarry(["normalize", "-"])?.err == "quarry: standard input: unclosed quote on line 1\n"
     }
 }
 
@@ -200,7 +224,7 @@ test "a write that cannot finish leaves the old file and no leftovers" {
 test "lost output is reported after the change is saved" {
     provide { std.sys.MemFs, std.sys.Stdio.Full } {
         assert run(["db", "x.qdb", "create table t(n integer); insert into t values(7); select * from t"]) == 1
-        assert query_database("x.qdb", "select * from t", [])?[0].rows[0][0] == .Integer(7)
+        assert query_database("x.qdb", "select * from t", [], false)?[0].rows[0][0] == .Integer(7)
     }
 }
 
@@ -232,6 +256,38 @@ test "a database on disk is private and keeps the permissions it is given" {
         assert std.sys.Fs.stat(path)?.mode & 511 == 384
         let _ = change_database(path, .Import { table: "t", csv: "n\n2" })?
         assert std.sys.Fs.stat(path)?.mode & 511 == 384
-        assert query_database(path, "select n from t", [])?[0].rows.len() == 2
+        assert query_database(path, "select n from t", [], false)?[0].rows.len() == 2
+    }
+}
+
+test "a link leads to its database and stays a link" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("quarry")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/x.qdb"
+        let link = "${dir.path()}/link.qdb"
+        let _ = change_database(path, .Import { table: "t", csv: "n\n1" })?
+        std.sys.Fs.symlink("x.qdb", link)?
+        let _ = change_database(link, .Import { table: "t", csv: "n\n2" })?
+        assert std.sys.Fs.stat(link)?.kind is .Symlink && !std.sys.Fs.exists("$link.lock")?
+        assert query_database(path, "select n from t", [], false)?[0].rows.len() == 2
+    }
+}
+
+layer ReadOnlyFiles: std.sys.Fs needs { std.sys.Fs } {
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        if how is .WriteOnly { fail std.sys.IoError { kind: .Denied, path: path.clone() } }
+        std.sys.Fs.open(path, how)?
+    }
+    ..
+}
+
+test "a database that may only be read is left alone" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert quarry(["db", "x.qdb", "create table t(n integer)"])?.code == 0
+        let before = std.sys.Fs.read("x.qdb")?
+        let result = provide { ReadOnlyFiles } { quarry(["db", "x.qdb", "insert into t values(1)"])? }
+        assert result.code == 1 && result.err == "quarry: x.qdb: permission denied\n"
+        assert std.sys.Fs.read("x.qdb")? == before
     }
 }

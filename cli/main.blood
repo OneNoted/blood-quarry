@@ -31,6 +31,8 @@ priv enum Command {
         path: str
         @cli.Command(positional: true, help: "Statements separated by semicolons (default or -: standard input)")
         sql: Option<str>
+        @cli.Command(help: "Refuse SQL that changes something")
+        read_only: bool
     }
     @cli.Command(help: "Append a CSV file to a table, creating the table if needed")
     Import {
@@ -81,6 +83,7 @@ enum Fault {
     Sql { sql: str, error: quarry.Error }
     Usage(str)
     NotText(str)
+    TooLarge(str)
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } { run(std.os.args()) }
@@ -92,6 +95,7 @@ fn run(words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         Fault.Sql { sql, error } => return complain(error.explain(sql), 2),
         Fault.Usage(text) => return complain(text, 2),
         Fault.NotText(path) => return complain("$path is not UTF-8 text", 2),
+        Fault.TooLarge(path) => return complain("$path is larger than 2 GB, and Quarry holds a file in memory", 2),
         error => return complain(error.message(), 2),
     }
     try { std.sys.Stdio.write_out(output)? } catch {
@@ -107,7 +111,7 @@ priv fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
 
 priv fn describe_io(kind: std.sys.IoKind) -> str {
     match kind {
-        .NotFound => "no such file",
+        .NotFound => "no such file or folder",
         .Denied => "permission denied",
         .Exists => "the file already exists",
         .IsDir => "this is a directory",
@@ -120,7 +124,7 @@ priv fn App.output(app: App) -> str needs { std.sys.Fs, std.sys.Stdio } fails { 
     let parameters: Vec<quarry.Value> = [quarry.Value.from_quoted_cell(text) for text in app.options.param]
     let results: Vec<quarry.ResultSet> = match app.command {
         .Query { sql, files } => query_files(sql, files, parameters)?,
-        .Db { path, sql } => query_database(path, script_text(sql ?? "-")?, parameters)?,
+        .Db { path, sql, read_only } => query_database(path, script_text(sql ?? "-")?, parameters, read_only)?,
         .Import { path, table, file } => change_database(path, .Import { table: table.clone(), csv: read_text(file)? })?,
         .Backup { path, copy } => [back_up(path, copy)?.summary()],
         .Upgrade(path) => [upgrade(path)?.summary()],
@@ -128,9 +132,9 @@ priv fn App.output(app: App) -> str needs { std.sys.Fs, std.sys.Stdio } fails { 
             let checked = quarry.Integrity.check(read_database(path)?)?
             [if pages { checked.page_list() } else { checked.summary() }]
         }
-        .Profile(file) => [quarry.profile_csv(file, read_text(file)?)?],
+        .Profile(file) => [quarry.profile_csv(input_name(file), read_text(file)?)?],
         .Dump(path) => return open_database(path)?.to_sql(),
-        .Normalize(file) => return quarry.normalize_csv(file, read_text(file)?)?,
+        .Normalize(file) => return quarry.normalize_csv(input_name(file), read_text(file)?)?,
     }
     render(results, app.options.format ?? if std.sys.Stdio.is_tty(1) { .Table } else { .Csv })?
 }
