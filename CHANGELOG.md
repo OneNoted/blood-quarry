@@ -9,6 +9,8 @@ New:
 - The page opens CSV files from your computer, runs the SQL while you type and marks a mistake in its place. The files are not uploaded.
 - Decimals such as `19.90` are exact numbers with up to 28 digits, with `avg` and `round`, and a `decimal` column type.
 - Files with semicolons or tabs between the cells. With semicolons, `12,50` is a number.
+- `cast`, `replace`, `substr` and `||`, so that `$1,200.50` can become a number.
+- CSV files with blank lines, and with columns that have no name or the same name.
 - `group by` and `order by` take expressions, aliases, positions and columns that are not selected. Windows take expressions. `select` works without `from`.
 - A wrong column is shown in its place in the SQL, with the columns there are.
 - A file is the table with its name.
@@ -18,12 +20,13 @@ New:
 
 Changed:
 
-- `memory SQL` is `quarry SQL`, `file PATH SCRIPT` is `quarry db PATH < SCRIPT`, and `read`, `json` and `jsonl` are `quarry db` with `--format`.
+- `memory SQL` is `quarry SQL`, `file PATH SCRIPT` is `quarry db PATH < SCRIPT`, `read` is `quarry db --read-only`, and `json` and `jsonl` are `quarry db` with `--format`.
 - `--params RECORD` is one `-p VALUE` for each question mark, and `pages PATH` is `integrity --pages PATH`.
 - `1.5` in a CSV file is a number. It was text.
 - `lower`, `upper`, `trim`, `length` and `like` read a number as it is printed. They refused it.
 - The first change saves a database in a new format that earlier versions refuse. Files from earlier versions still open, and texts such as `'19.99'` in them stay text.
-- New database files can be read by their owner only.
+- New database files can be read by their owner only, a link to a database is followed, and a file that may not be written is left alone.
+- `db` with SQL that only reads does not create a missing file.
 - The Blood package has methods on `Database`, `Script` and `ResultSet` instead of free functions.
 
 Gone:

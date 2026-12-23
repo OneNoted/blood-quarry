@@ -23,7 +23,7 @@ Every call starts from the CSV text and keeps nothing. 200,000 rows take a third
 
 ## In Blood
 
-The `quarry` folder is a package without file, network or process access. Add it with `blood pkg add github:OneNoted/blood-quarry --rev COMMIT --path quarry --name quarry`, then run `blood pkg lock`. The [database tests](../quarry/database_tests.blood) use it from another namespace.
+No function in the `quarry` package uses files, the clock or the network. Add it with `blood pkg add github:OneNoted/blood-quarry --rev COMMIT --path quarry --name quarry`, then run `blood pkg lock`. The [database tests](../quarry/database_tests.blood) use it from another namespace.
 
 ```blood
 namespace shipping

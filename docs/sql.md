@@ -57,6 +57,14 @@ Windows are worked out after `where` and need a query without `group by`. To ran
 
 `abs`, `round(x)`, `round(x, places)`, `lower`, `upper`, `trim`, `length`, `coalesce(a, b)` and `nullif(a, b)` work on single values. `case when ... then ... else ... end` and `case x when 1 then ... end` choose between them.
 
+`a || b` joins two texts, `replace(text, old, new)` changes every `old`, and `substr(text, start, length)` cuts a piece out. The first character is 1, a negative start counts from the end, and without a length the piece goes to the end.
+
+`cast(x as integer)`, `cast(x as decimal)` and `cast(x as text)` turn a value into another kind. A text that is not a number is an error that shows the text, and `integer` drops the places. This adds up prices such as `$1,200.50`:
+
+```sql
+select sum(cast(replace(replace(price, '$', ''), ',', '') as decimal)) as total from sales
+```
+
 Conditions have `=`, `<>`, `<`, `<=`, `>`, `>=`, `between`, `in (1, 2)`, `like`, `is null`, `is not null`, `and`, `or` and `not`. In `like`, `%` stands for any text and `_` for one character.
 
 ## Numbers
@@ -66,7 +74,7 @@ Decimals are exact and hold up to 28 digits. They keep the places they are writt
 - Two whole numbers divide to a whole number: `5 / 2` is 2, and `5 / 2.0` is 2.5. In a column that has decimals, whole numbers count as decimals too.
 - A division that never ends keeps 16 digits. Division by zero gives null.
 - `round` rounds halves away from zero: `round(2.345, 2)` is 2.35.
-- A result that does not fit is an error. Nothing is cut off silently.
+- A sum, a difference or a product with more than 28 digits is rounded to 28. A result that is too large is an error.
 - Text in arithmetic is an error that shows the text.
 
 ## Null
@@ -75,11 +83,12 @@ An empty cell is null. A comparison with null is neither true nor false, so `whe
 
 ## Differences from SQLite
 
-A test compares [1,698 statements](../tests/oracle/sqlite.py) with SQLite. These differ on purpose:
+A test compares [1,903 statements](../tests/oracle/sqlite.py) with SQLite. These differ on purpose:
 
 - Decimals are exact, where SQLite uses binary floating point. `5.5 % 2` is 1.5, not 1.0.
 - `round(2.5)` prints 3, not 3.0.
 - Overflow, text in arithmetic and columns that are neither grouped nor aggregated are errors.
 - `'1.5' = 1.5` is false, whatever the type of the column.
+- `cast` refuses a text that is not a number.
 
-Quarry has no subqueries, no `||`, no `cast`, no date functions, no joins on conditions other than one equality, and no recursive `with`.
+Quarry has no subqueries, no date functions, no joins on conditions other than one equality, and no recursive `with`.

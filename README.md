@@ -13,7 +13,7 @@ Quarry runs SQL on CSV files, in your browser or in a terminal, and can keep tab
 - **Query files without a server.** [Open the page](https://onenoted.github.io/blood-quarry/), drop in a CSV file and type. The rows follow as you write, and your files are not uploaded.
 - **Join them.** Each file is a table: `quarry 'select ... from orders o join stones s on o.stone = s.name' orders.csv stones.csv`. There are groups, `with`, window functions and `union` too. See [the SQL](docs/sql.md).
 - **Add up money.** Decimals are exact: `quarry 'select 0.1 + 0.2 as sum'` prints 0.3, and 19.90 keeps its zero.
-- **Read other people's exports.** Commas, semicolons or tabs separate the cells, and with semicolons `12,50` is a number. See [Files in, rows out](docs/files.md).
+- **Read other people's exports.** Commas, semicolons or tabs separate the cells, blank lines are skipped, and `cast(replace(price, '$', '') as decimal)` turns `$5` into a number. See [Files in, rows out](docs/files.md).
 - **Keep the tables.** `quarry import yard.qdb orders orders.csv` puts them in a database file with keys, checks, indexes and transactions. See [Tables in a file](docs/databases.md).
 - **Build it in.** The engine is a WebAssembly file for [your own page](docs/embedding.md) and a Blood package.
 
@@ -99,15 +99,15 @@ sandstone  Bathhouse Lund          4258.80
 | [wasm](wasm) | One exported function for the browser, and 40 lines of JavaScript that call it |
 | [site](site) | The page |
 
-If you came to read [Blood](https://blood-lang.org), start with [bind.blood](quarry/query/bind.blood). The parser makes an `Expr`, which holds names. Binding turns it into a `Scalar`, which holds column numbers, and only a `Scalar` can be calculated, so a wrong name never gets as far as a row. The manifest of the engine lists no capabilities, and the compiler refuses any code in it that would open a file. The program keeps that part to itself, and its tests use files in memory.
+If you came to read [Blood](https://blood-lang.org), start with [bind.blood](quarry/query/bind.blood). The parser makes an `Expr`, which holds names. Binding turns it into a `Scalar`, which holds column numbers, and only a `Scalar` can be calculated, so a wrong name never gets as far as a row. A function that touches files, the clock or the network has to say so in its signature, and the compiler checks that. The engine has no such function. The program keeps that part to itself, and its tests use files in memory.
 
-`mise run test` runs the tests. `mise run oracle` needs Python and compares 1,698 statements with SQLite, 1,500 of them random. `mise run site` builds the page into `build/site`.
+`mise run test` runs the tests. `mise run oracle` needs Python and compares 1,903 statements with SQLite, 1,500 of them random. `mise run site` builds the page into `build/site`.
 
 ## Limits
 
-- No subqueries, `||`, `cast` or date functions. A join compares one column with one column.
+- No subqueries and no date functions. A join compares one column with one column.
 - Window functions rank rows and look at neighbours. There are no running sums.
-- Prices such as `$5` and `1,234.50` are read as text, and there is nothing yet to convert them.
+- Prices such as `$5` and `1,234.50` are text until the query converts them.
 - Everything is held in memory, and every change writes the whole database file.
 - Blood is pre-alpha, and Quarry is as young. Keep a copy of data you care about.
 

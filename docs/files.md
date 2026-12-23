@@ -12,12 +12,14 @@ cat orders.csv | quarry 'select count(*) as n from t' -
 
 ## How a file is read
 
-- UTF-8 text, with or without a byte order mark. The first line names the columns. The names must differ.
-- Commas, semicolons or tabs separate the cells. If the first line has no comma outside quotes, the first semicolon or tab in it decides.
-- Every line needs as many cells as the first. An error names the line or the record.
+- UTF-8 text, with or without a byte order mark. The first line names the columns. A column without a name is called `column1`, `column2` and so on by its place, and a second `Name` is `Name_2`.
+- Commas, semicolons or tabs separate the cells. The one that the first line has most of, outside quotes, decides.
+- Blank lines are skipped, except in a file with a single column, where they are null.
+- Every other line needs as many cells as the first. An error names the line.
 - An empty cell is null. `""` is an empty text.
 - A cell is a number if it would print the same again: `12`, `-0.5`, `19.90`. Leading zeros, `1e-05`, `1,234.50`, `$5`, more than 28 digits and everything in quotes stay text.
 - In a file with semicolons, `12,50` is the number 12.50.
+- `cast` turns a text into a number in the query. See [Functions](sql.md#functions).
 
 `quarry profile` counts what the cells of each column became. It is the first thing to run when a sum fails:
 
@@ -59,4 +61,4 @@ Decimals keep their places in all of them. Both JSON forms need a different name
 
 Errors go to standard error. The exit status is 1 for files that cannot be read or written, and 2 for a mistake in the SQL, the data or the arguments.
 
-All input is held in memory. Adding up a file of 200,000 rows and 9 MB by group takes about 0.1 seconds on a desktop computer.
+All input is held in memory, so a file can have at most 2 GB. Adding up a file of 200,000 rows and 9 MB by group takes about 0.1 seconds on a desktop computer.
