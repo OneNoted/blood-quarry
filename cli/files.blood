@@ -7,16 +7,25 @@ priv const MAX_INPUT: u64 = 2_000_000_000
 priv fn input_name(path: str) -> str { if path == "-" { "standard input" } else { path.clone() } }
 
 priv fn read_text(path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fault, std.sys.IoError } {
-    let bytes = std.bytes.Bytes.new()
-    if path == "-" {
-        while bytes.len() <= MAX_INPUT && std.sys.Stdio.read_in(mut bytes)? > 0 {}
-    } else {
-        let file = std.sys.Fs.open(path, .Read)?
-        defer std.sys.Fs.close_quiet(move file)
-        while bytes.len() <= MAX_INPUT && std.sys.Fs.read_some(file, mut bytes)? > 0 {}
+    let bytes = try { if path == "-" { read_input()? } else { read_file(path)? } } catch {
+        std.sys.IoError { kind, .. } => fail std.sys.IoError { kind, path: input_name(path) },
     }
     if bytes.len() > MAX_INPUT { fail .TooLarge(input_name(path)) }
     bytes.into_vec().into_str() ?? fail .NotText(input_name(path))
+}
+
+priv fn read_input() -> std.bytes.Bytes needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let bytes = std.bytes.Bytes.new()
+    while bytes.len() <= MAX_INPUT && std.sys.Stdio.read_in(mut bytes)? > 0 {}
+    bytes
+}
+
+priv fn read_file(path: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.bytes.Bytes.new()
+    let file = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    while bytes.len() <= MAX_INPUT && std.sys.Fs.read_some(file, mut bytes)? > 0 {}
+    bytes
 }
 
 priv fn follow_link(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {

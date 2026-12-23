@@ -272,6 +272,22 @@ test "a database on disk is private and keeps the permissions it is given" {
     }
 }
 
+test "a folder in the place of a file is named" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("quarry")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = dir.path().clone()
+        let named = try {
+            let _ = read_text(path)?
+            false
+        } catch {
+            std.sys.IoError { kind, path: at } => kind is .IsDir && at == path,
+            _ => false,
+        }
+        assert named
+    }
+}
+
 test "a link leads to its database and stays a link" {
     provide { std.sys.Host } {
         let dir = std.test.TempDir.with_prefix("quarry")?
