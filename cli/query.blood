@@ -22,7 +22,7 @@ priv fn parse_script(sql: str) -> quarry.Script fails { Fault } {
 priv fn match_files(tables: Vec<str>, files: [str]) -> Vec<(str, str)> fails { Fault } {
     if tables.len() != files.len() {
         let names = if tables.is_empty() { "no tables" } else { std.text.join(tables, ", ") }
-        fail .Usage("the SQL reads $names, but ${files.len()} files were given")
+        fail .Usage("the SQL reads $names: give one CSV file for each, not ${files.len()}")
     }
     let free = files.to_vec()
     if free.count({ file => file == "-" }) > 1 { fail .Usage("only one of the files can be standard input") }

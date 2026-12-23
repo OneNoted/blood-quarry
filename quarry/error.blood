@@ -55,7 +55,7 @@ pub fn Error.message(e: Error) -> str {
         .Ambiguous(column) => "ambiguous column: $column",
         .Mismatch { needed, found } => "expected ${needed.name()}, found ${found.describe()}",
         .Overflow => "integer overflow",
-        .Parameters { needed, given } => "the statement has $needed parameters, but $given values were given",
+        .Parameters { needed, given } => "the SQL has $needed places for a value and got $given",
         .Refused { column, reason } => match reason {
             .Null => "$column cannot be null",
             .Duplicate => "$column already has this value",

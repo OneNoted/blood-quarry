@@ -33,7 +33,7 @@ test "names that fit no file take the rest in order" {
         let sql = "select o.id from o left join r on o.region = r.region where r.manager is null"
         assert quarry([sql.clone(), "orders.csv", "regions.csv"])?.out == "id\n4\n"
         let missing = quarry([sql.clone(), "orders.csv"])?
-        assert missing.code == 2 && missing.err == "quarry: the SQL reads o, r, but 1 files were given\n"
+        assert missing.code == 2 && missing.err == "quarry: the SQL reads o, r: give one CSV file for each, not 1\n"
         assert quarry([sql, "-", "-"])?.err == "quarry: only one of the files can be standard input\n"
     }
 }
@@ -119,7 +119,7 @@ test "parameters are values and never SQL" {
         assert quarry(["-p", "-1", "db", "x.qdb", "select b from t where a=?"])?.out == "b\nx'); delete from t; --?\n"
         assert quarry(["-p", "\"-1\"", "-f", "json", "db", "x.qdb", "select b from t where a=?"])?.out == "[]\n"
         let extra = quarry(["-p", "2", "db", "x.qdb", "delete from t"])?
-        assert extra.code == 2 && extra.err == "quarry: the statement has 0 parameters, but 1 values were given\n"
+        assert extra.code == 2 && extra.err == "quarry: the SQL has 0 places for a value and got 1\n"
     }
 }
 
