@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quarry: run SQL on CSV files in your browser</title>
+<meta name="description" content="Open CSV files and query them with SQL while you type: joins, GROUP BY, window functions and exact decimals. Your files are not uploaded.">
+<link rel="canonical" href="https://onenoted.github.io/blood-quarry/">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:">
+<meta name="theme-color" content="#ffc63a">
+<meta name="color-scheme" content="light">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Quarry">
+<meta property="og:title" content="Quarry: run SQL on CSV files in your browser">
+<meta property="og:description" content="Open CSV files and query them with SQL while you type. Your files are not uploaded.">
+<meta property="og:url" content="https://onenoted.github.io/blood-quarry/">
+<meta property="og:image" content="https://onenoted.github.io/blood-quarry/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Three CSV files, a SQL query that joins two of them, and the rows it returns, on the steps of a yellow quarry">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="aleo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="engine.js">
+<link rel="modulepreload" href="tint.js">
+<script type="module" src="app.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://onenoted.github.io/blood-quarry/#program",
+      "name": "Quarry",
+      "url": "https://onenoted.github.io/blood-quarry/",
+      "image": "https://onenoted.github.io/blood-quarry/card.png",
+      "description": "Runs SQL on CSV files in the browser or in a terminal, and keeps tables in a small database file.",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Linux, macOS, any browser with WebAssembly",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "Quarry source code",
+      "codeRepository": "https://github.com/OneNoted/blood-quarry",
+      "programmingLanguage": "Blood",
+      "targetProduct": { "@id": "https://onenoted.github.io/blood-quarry/#program" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<main>
+<div class="pit">
+  <header class="brand">
+    <p><img src="mark.svg" alt="" width="34" height="34">Quarry</p>
+  </header>
+  <nav aria-label="Project">
+    <a href="#terminal">Command line</a>
+    <a href="https://github.com/OneNoted/blood-quarry/tree/main/docs">Docs</a>
+    <a href="https://github.com/OneNoted/blood-quarry">Source</a>
+  </nav>
+
+  <div class="lede">
+    <h1>Run SQL on your CSV files</h1>
+    <p>Join them, group them and add them up while you type. Your files stay in this tab. Nothing is uploaded.</p>
+  </div>
+
+  <div class="opener js">
+    <label class="button"><input type="file" id="open" multiple accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain">Open CSV files</label>
+    <p>or drop them on the page</p>
+  </div>
+
+  <section class="bench files" aria-label="Files">
+    <p id="notice" role="alert"></p>
+    <div id="tables">
+      <details class="rosso" data-csv="orders.csv" open>
+        <summary><strong>orders</strong><span>106<i> rows</i></span></summary>
+        <dl>
+          <div><dt>id</dt><dd>1001</dd></div>
+          <div><dt>month</dt><dd>2026-01</dd></div>
+          <div><dt>buyer</dt><dd>Hill, Moor and Co</dd></div>
+          <div><dt>stone</dt><dd>Penrhyn</dd></div>
+          <div><dt>area</dt><dd>124</dd></div>
+        </dl>
+      </details>
+      <details class="verde" data-csv="stones.csv" open>
+        <summary><strong>stones</strong><span>12<i> rows</i></span></summary>
+        <dl>
+          <div><dt>name</dt><dd>Azul Bahia</dd></div>
+          <div><dt>kind</dt><dd>granite</dd></div>
+          <div><dt>country</dt><dd>Brazil</dd></div>
+          <div><dt>price</dt><dd>395.00</dd></div>
+        </dl>
+      </details>
+      <details class="azul" data-csv="buyers.csv" open>
+        <summary><strong>buyers</strong><span>9<i> rows</i></span></summary>
+        <dl>
+          <div><dt>name</dt><dd>Bathhouse Lund</dd></div>
+          <div><dt>city</dt><dd>Lund</dd></div>
+          <div><dt>country</dt><dd>Sweden</dd></div>
+        </dl>
+      </details>
+    </div>
+    <button type="button" class="plain" id="reset" hidden>Back to the sample files</button>
+  </section>
+
+  <section class="bench query" aria-labelledby="question">
+    <div class="ask">
+      <h2 id="question">Which stones bring in the most money?</h2>
+      <button type="button" class="plain js" id="next">Next question</button>
+    </div>
+    <div class="editor">
+      <pre id="ink" aria-hidden="true">
+{{earners}}
+</pre>
+      <textarea id="sql" aria-label="SQL" aria-describedby="problem" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off">
+{{earners}}
+</textarea>
+    </div>
+    <p id="problem" role="status"></p>
+  </section>
+
+  <section class="bench face" aria-label="Rows">
+    <div class="sum">
+      <p id="took" role="status">11 rows</p>
+      <p id="busy" hidden>Still working <button type="button" class="plain" id="stop">Stop</button></p>
+      <button type="button" class="plain" id="save" hidden>Save as CSV</button>
+    </div>
+    <div id="rows" tabindex="0" role="region" aria-label="Rows">
+      <section class="result">
+        <table>
+{{rows}}
+        </table>
+      </section>
+    </div>
+  </section>
+</div>
+
+<section class="questions" id="questions">
+  <h2>Six questions to start from</h2>
+  <p class="intro">The sample files belong to a made-up stone yard. Each file is a table, and an empty cell is <code>null</code>.</p>
+  <div class="list">
+    <article data-question>
+      <h3>Which stones bring in the most money?</h3>
+      <p>Joins two files, then groups and sums.</p>
+      <pre>
+{{earners}}
+</pre>
+      <button type="button" class="plain js" data-ask="0">Run this query</button>
+    </article>
+    <article data-question>
+      <h3>Which orders still lack an area?</h3>
+      <p>IS NULL finds the empty cells.</p>
+      <pre>
+{{unmeasured}}
+</pre>
+      <button type="button" class="plain js" data-ask="1">Run this query</button>
+    </article>
+    <article data-question>
+      <h3>Who is the best buyer for each kind of stone?</h3>
+      <p>Names two steps with WITH and ranks inside each kind.</p>
+      <pre>
+{{best_buyers}}
+</pre>
+      <button type="button" class="plain js" data-ask="2">Run this query</button>
+    </article>
+    <article data-question>
+      <h3>Did each month beat the one before?</h3>
+      <p>LAG looks at the row above.</p>
+      <pre>
+{{months}}
+</pre>
+      <button type="button" class="plain js" data-ask="3">Run this query</button>
+    </article>
+    <article data-question>
+      <h3>How big are the orders?</h3>
+      <p>CASE sorts them into three sizes.</p>
+      <pre>
+{{sizes}}
+</pre>
+      <button type="button" class="plain js" data-ask="4">Run this query</button>
+    </article>
+    <article data-question>
+      <h3>Which stones did nobody order?</h3>
+      <p>LEFT JOIN keeps the stones without a match.</p>
+      <pre>
+{{unsold}}
+</pre>
+      <button type="button" class="plain js" data-ask="5">Run this query</button>
+    </article>
+  </div>
+</section>
+
+<section class="reading" id="reading">
+  <div class="words">
+    <h2>How it reads your file</h2>
+    <p>The first line names the columns. Commas, semicolons or tabs separate the cells, and Quarry finds out which. A cell becomes a number only if it would print the same again, so a postcode keeps its zeros.</p>
+    <p>Decimals are exact. <code>0.1 + 0.2</code> is <code>0.3</code> here, and a column of prices adds up to the cent, with up to 28 digits.</p>
+    <p>The query engine is one WebAssembly file of {{size}} KB. It has no way to reach the network, and the rules of this page forbid requests to any other address. Files up to 64 MB open here.</p>
+  </div>
+  <table>
+    <thead><tr><th scope="col">In the file</th><th scope="col">In the query</th></tr></thead>
+    <tbody>
+      <tr><td><code>19.90</code></td><td>the number 19.90, with both places</td></tr>
+      <tr><td><code>007</code></td><td>the text 007</td></tr>
+      <tr><td><code>"42"</code></td><td>the text 42, because of the quotes</td></tr>
+      <tr><td>nothing</td><td>null</td></tr>
+      <tr><td><code>""</code></td><td>an empty text</td></tr>
+      <tr><td><code>12,50</code> between semicolons</td><td>the number 12.50</td></tr>
+      <tr><td><code>$5</code> or <code>1,234.50</code></td><td>text, and <code>sum</code> stops at it and shows it to you</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="terminal" id="terminal">
+  <h2>The same engine in your terminal</h2>
+  <div class="how">
+    <div class="words">
+      <p>Give <code>quarry</code> the SQL and the files. It prints a table, CSV, JSON or JSON lines, and reads standard input as <code>-</code>.</p>
+      <p>It can also keep tables in one small file. Then there are primary and foreign keys, checks, indexes, transactions and <code>explain analyze</code>. A script changes the file completely or not at all.</p>
+      <h3 id="install">Install</h3>
+      <p>Take a program for Linux or macOS from the <a href="https://github.com/OneNoted/blood-quarry/releases/latest">latest release</a>, or build it with <a href="https://blood-lang.org">Blood</a> and Clang 16 or newer:</p>
+      <pre class="commands">git clone https://github.com/OneNoted/blood-quarry
+cd blood-quarry
+blood pkg update
+blood build -o quarry</pre>
+      <p>The <a href="https://github.com/OneNoted/blood-quarry/blob/main/README.md">README</a> has a first session, and there are guides to <a href="https://github.com/OneNoted/blood-quarry/blob/main/docs/sql.md">the SQL</a>, <a href="https://github.com/OneNoted/blood-quarry/blob/main/docs/databases.md">database files</a> and <a href="https://github.com/OneNoted/blood-quarry/blob/main/docs/embedding.md">using it in your own program or page</a>.</p>
+    </div>
+    <pre class="session" tabindex="0" role="region" aria-label="Terminal session">
+{{session}}
+</pre>
+  </div>
+</section>
+
+<section class="ground">
+  <div>
+    <h2>How it works</h2>
+    <p>Quarry turns the text into statements, checks every name against the columns, and only then reads rows. That is why a wrong name is marked in its place, with the names there are.</p>
+    <p>If a condition fits a key or an index, Quarry looks rows up instead of reading them all. Joins build a hash table.</p>
+    <p>A test runs 1,698 statements through Quarry and SQLite and compares the answers. 1,500 of them are random.</p>
+    <p>It is written in <a href="https://blood-lang.org">Blood</a>. The package that runs the queries has no access to files or the network, and the compiler checks that.</p>
+  </div>
+  <div>
+    <h2>What it does not do</h2>
+    <ul>
+      <li>No subqueries (WITH does the same job), no date functions, no <code>||</code> and no <code>cast</code>.</li>
+      <li>A join compares one column with one column.</li>
+      <li>Window functions rank rows and look at neighbours. There are no running sums.</li>
+      <li>Everything is held in memory, and a change writes the whole database file again.</li>
+      <li>Blood is pre-alpha, and so is Quarry. Keep a copy of data you care about.</li>
+    </ul>
+  </div>
+  <footer>
+    <p>From the same workshop: <a href="https://github.com/OneNoted/blood-folio">Folio</a> calculates spreadsheets with formulas, <a href="https://github.com/OneNoted/blood-lantern">Lantern</a> searches folders of text, and <a href="https://github.com/OneNoted/blood-spruce">Spruce</a> is a scripting language you can debug backwards. They belong to <a href="https://github.com/OneNoted/blood-transfusions-boogaloo">a collection of 24 projects in Blood</a>.</p>
+  </footer>
+</section>
+</main>
+</body>
+</html>

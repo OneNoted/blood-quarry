@@ -2,7 +2,7 @@
 run = "blood check"
 
 [tasks.lint]
-run = "blood lint"
+run = "blood lint $(git ls-files '*.blood')"
 
 [tasks.test]
 run = "blood test"
@@ -13,6 +13,9 @@ run = [
   "blood build -o build/quarry",
   "blood build quarry.wasm --target wasm32-unknown-unknown --emit cdylib -o build/quarry.wasm",
 ]
+
+[tasks.site]
+run = "site/build.sh"
 
 [tasks.oracle]
 depends = ["build"]

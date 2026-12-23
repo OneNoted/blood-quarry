@@ -1,4 +1,8 @@
 const FIRST_REPLY_BYTES = 65536
+const TEXT_OR_LONG_NUMBER = /"(?:[^"\\]|\\.)*"|-?\d+\.\d+|-?\d{16,}/g
+
+const keepDigits = (json) =>
+  json.replace(TEXT_OR_LONG_NUMBER, (found) => (found[0] === '"' ? found : `{"digits":"${found}"}`))
 
 export async function loadQuarry(source) {
   const { instance } = await WebAssembly.instantiateStreaming(source)
@@ -21,7 +25,7 @@ export function bindQuarry(instance) {
     }
   }
 
-  return function run({ sql, tables = [], parameters = [] }) {
+  return function run({ sql, tables = [], parameters = [], exact = false }) {
     const request = new TextEncoder().encode(JSON.stringify({ sql, tables, parameters }))
     return reserve(request.length, (requestAt) => {
       new Uint8Array(memory.buffer, requestAt, request.length).set(request)
@@ -29,7 +33,8 @@ export function bindQuarry(instance) {
         reserve(capacity, (replyAt) => {
           const size = quarry_run(requestAt, request.length, replyAt, capacity) >>> 0
           if (size > capacity) return attempt(size)
-          return JSON.parse(new TextDecoder().decode(new Uint8Array(memory.buffer, replyAt, size)))
+          const json = new TextDecoder().decode(new Uint8Array(memory.buffer, replyAt, size))
+          return JSON.parse(exact ? keepDigits(json) : json)
         })
       return attempt(FIRST_REPLY_BYTES)
     })

@@ -1,0 +1,107 @@
+id,month,buyer,stone,area
+1001,2026-01,"Hill, Moor and Co",Penrhyn,124
+1002,2026-01,Old Mill Flats,Carrara,4
+1003,2026-01,Old Mill Flats,Carrara,5
+1004,2026-01,Library on the Square,Kolmården,27
+1005,2026-01,"Hill, Moor and Co",Giallo Siena,18
+1006,2026-01,North Station,Blue Pearl,15
+1007,2026-01,Villa Ortensia,Kolmården,23
+1008,2026-01,Library on the Square,Carrara,6
+1009,2026-01,North Station,Carrara,28
+1010,2026-01,Old Mill Flats,Jura,4
+1011,2026-01,Old Mill Flats,Azul Bahia,5
+1012,2026-01,Canal Kitchens,Nero Marquina,11
+1013,2026-02,Library on the Square,Azul Bahia,9
+1014,2026-02,Villa Ortensia,Portland,22
+1015,2026-02,"Hill, Moor and Co",Blue Pearl,49
+1016,2026-02,Old Mill Flats,Carrara,14
+1017,2026-02,North Station,Carrara,4
+1018,2026-02,Rose Lane Bakery,Nero Marquina,12
+1019,2026-02,"Hill, Moor and Co",Blue Pearl,17
+1020,2026-02,"Hill, Moor and Co",Carrara,53
+1021,2026-02,Bathhouse Lund,Nero Marquina,4
+1022,2026-02,"Hill, Moor and Co",Kolmården,86
+1023,2026-02,"Hill, Moor and Co",Pietra Serena,24
+1024,2026-03,Bathhouse Lund,Carrara,10
+1025,2026-03,Rose Lane Bakery,Nero Marquina,10
+1026,2026-03,"Hill, Moor and Co",Portland,30
+1027,2026-03,Rose Lane Bakery,Blue Pearl,22
+1028,2026-03,Harbour Hotel,Giallo Siena,119
+1029,2026-03,"Hill, Moor and Co",Penrhyn,8
+1030,2026-03,Canal Kitchens,Blue Pearl,9
+1031,2026-03,Rose Lane Bakery,Carrara,4
+1032,2026-03,Canal Kitchens,Nero Marquina,17
+1033,2026-03,Old Mill Flats,Carrara,4
+1034,2026-03,Rose Lane Bakery,Kolmården,16
+1035,2026-03,Canal Kitchens,Penrhyn,32
+1036,2026-03,Library on the Square,Kolmården,8
+1037,2026-03,Library on the Square,Azul Bahia,19
+1038,2026-03,Library on the Square,Azul Bahia,10
+1039,2026-03,North Station,Azul Bahia,28
+1040,2026-03,Canal Kitchens,Carrara,84
+1041,2026-04,Harbour Hotel,Penrhyn,23
+1042,2026-04,Rose Lane Bakery,Azul Bahia,20
+1043,2026-04,Rose Lane Bakery,Nero Marquina,12
+1044,2026-04,"Hill, Moor and Co",Jura,60
+1045,2026-04,Canal Kitchens,Nero Marquina,23
+1046,2026-04,Canal Kitchens,Carrara,21
+1047,2026-04,Rose Lane Bakery,Carrara,65
+1048,2026-04,Library on the Square,Blue Pearl,111
+1049,2026-04,"Hill, Moor and Co",Giallo Siena,12
+1050,2026-04,Bathhouse Lund,Giallo Siena,81
+1051,2026-04,Library on the Square,Jura,46
+1052,2026-04,Bathhouse Lund,Penrhyn,14
+1053,2026-04,Canal Kitchens,Carrara,24
+1054,2026-04,Villa Ortensia,Penrhyn,21
+1055,2026-04,Rose Lane Bakery,Carrara,14
+1056,2026-04,North Station,Carrara,9
+1057,2026-04,"Hill, Moor and Co",Blue Pearl,70
+1058,2026-04,Old Mill Flats,Carrara,25
+1059,2026-04,Old Mill Flats,Jura,31
+1060,2026-04,Rose Lane Bakery,Kolmården,21
+1061,2026-05,Villa Ortensia,Carrara,128
+1062,2026-05,North Station,Bianco Sardo,86
+1063,2026-05,Villa Ortensia,Penrhyn,5
+1064,2026-05,Rose Lane Bakery,Portland,5
+1065,2026-05,Harbour Hotel,Nero Marquina,11
+1066,2026-05,Bathhouse Lund,Pietra Serena,78
+1067,2026-05,Canal Kitchens,Penrhyn,16
+1068,2026-05,Rose Lane Bakery,Nero Marquina,27
+1069,2026-05,Library on the Square,Carrara,30
+1070,2026-05,Canal Kitchens,Jura,13
+1071,2026-05,Old Mill Flats,Penrhyn,5
+1072,2026-05,Canal Kitchens,Nero Marquina,12
+1073,2026-05,Rose Lane Bakery,Bianco Sardo,15
+1074,2026-05,"Hill, Moor and Co",Portland,11
+1075,2026-05,North Station,Blue Pearl,24
+1076,2026-05,Bathhouse Lund,Penrhyn,9
+1077,2026-05,Rose Lane Bakery,Nero Marquina,15
+1078,2026-05,"Hill, Moor and Co",Giallo Siena,33
+1079,2026-05,North Station,Blue Pearl,22
+1080,2026-05,Library on the Square,Bianco Sardo,8
+1081,2026-05,Villa Ortensia,Giallo Siena,112
+1082,2026-05,Villa Ortensia,Portland,25
+1083,2026-05,Canal Kitchens,Jura,31
+1084,2026-05,Canal Kitchens,Pietra Serena,
+1085,2026-06,Bathhouse Lund,Jura,111
+1086,2026-06,Bathhouse Lund,Giallo Siena,27
+1087,2026-06,Bathhouse Lund,Nero Marquina,14
+1088,2026-06,Library on the Square,Kolmården,19
+1089,2026-06,Rose Lane Bakery,Blue Pearl,19
+1090,2026-06,Bathhouse Lund,Portland,10
+1091,2026-06,"Hill, Moor and Co",Pietra Serena,28
+1092,2026-06,"Hill, Moor and Co",Bianco Sardo,
+1093,2026-06,Canal Kitchens,Portland,29
+1094,2026-06,Rose Lane Bakery,Kolmården,15
+1095,2026-06,"Hill, Moor and Co",Pietra Serena,8
+1096,2026-06,Harbour Hotel,Kolmården,8
+1097,2026-06,Villa Ortensia,Pietra Serena,28
+1098,2026-06,North Station,Kolmården,31
+1099,2026-06,Bathhouse Lund,Nero Marquina,19
+1100,2026-06,Rose Lane Bakery,Bianco Sardo,31
+1101,2026-06,Rose Lane Bakery,Portland,21
+1102,2026-06,Canal Kitchens,Carrara,24
+1103,2026-06,Old Mill Flats,Jura,26
+1104,2026-06,Canal Kitchens,Blue Pearl,
+1105,2026-06,Old Mill Flats,Penrhyn,85
+1106,2026-06,Bathhouse Lund,Carrara,28
