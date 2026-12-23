@@ -16,5 +16,12 @@ test "mistakes come back with their place" {
     assert answer("{\"sql\":\"select , from t\",\"tables\":[]}") == "{\"results\":[],\"error\":{\"message\":\"expected an expression\",\"at\":7}}"
     assert answer("{\"sql\":\"select 1 from t\",\"tables\":[]}") == "{\"results\":[],\"error\":{\"message\":\"no such table: t\",\"at\":null}}"
     assert answer("{\"sql\":\"select b from t\",\"tables\":[{\"name\":\"t\",\"csv\":\"a\"}]}") == "{\"results\":[],\"error\":{\"message\":\"no such column: b; the columns are a\",\"at\":7}}"
-    assert answer("{\"sql\":1}").contains("the request is not valid JSON at byte 7")
+    assert answer("{\"sql\":1}").contains("the request cannot be read at byte 7")
+}
+
+test "a parameter that does not fit is refused, not rounded" {
+    for word in ["1e-40", "1e300", "0.12345678901234567890123456789", "true"] {
+        assert answer("{\"sql\":\"select ?\",\"tables\":[],\"parameters\":[$word]}").contains("the request cannot be read at byte 43")
+    }
+    assert answer("{\"sql\":\"select ? as n\",\"tables\":[],\"parameters\":[1.5e-7]}").contains("[[0.00000015]]")
 }

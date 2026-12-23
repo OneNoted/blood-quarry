@@ -166,7 +166,13 @@ impl std.Json for Value {
         let start = std.json.skip_ws(bytes, at)
         if start < bytes.len() && bytes[start] == '"' { return .Text(std.json.get_str(bytes, mut at)?) }
         let number: Option<decimal.Decimal> = std.Json.from_json_at(bytes, mut at, depth)?
-        let .Some(d) = number else { return .Null }
+        if number is .None { return .Null }
+        let d = decimal.Decimal.parse_bytes_exact(bytes[start..at]) ?? fail std.json.Bad {
+            at: start
+            field: .None
+            expected: "a number of at most 28 digits"
+            found: .Number
+        }
         if d.scale() == 0 && whole_part(d) is .Some(n) { .Integer(n) } else { .Decimal(d) }
     }
 
