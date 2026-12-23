@@ -22,6 +22,8 @@ pub fn Type.name(t: Type) -> str {
     }
 }
 
+fn Type.list() -> str { std.text.join([t.name() for t in TYPES], ", ") }
+
 fn Type.from_name(name: str) -> Type fails { Error } {
     for t in TYPES {
         if name.eq_ignore_ascii_case(t.name()) { return t }

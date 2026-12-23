@@ -135,7 +135,7 @@ test "parameters are values and never SQL" {
         assert quarry(["-p", "-1", "db", "x.qdb", "select b from t where a=?"])?.out == "b\nx'); delete from t; --?\n"
         assert quarry(["-p", "\"-1\"", "-f", "json", "db", "x.qdb", "select b from t where a=?"])?.out == "[]\n"
         let extra = quarry(["-p", "2", "db", "x.qdb", "delete from t"])?
-        assert extra.code == 2 && extra.err == "quarry: the SQL has 0 places for a value and got 1\n"
+        assert extra.code == 2 && extra.err == "quarry: the SQL has 0 question marks and got 1 value\n"
     }
 }
 

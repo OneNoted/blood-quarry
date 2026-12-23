@@ -130,7 +130,7 @@ priv fn App.output(app: App) -> str needs { std.sys.Fs, std.sys.Stdio } fails { 
         }
         .Profile(file) => [quarry.profile_csv(file, read_text(file)?)?],
         .Dump(path) => return open_database(path)?.to_sql(),
-        .Normalize(file) => return quarry.normalize_csv(read_text(file)?)?,
+        .Normalize(file) => return quarry.normalize_csv(file, read_text(file)?)?,
     }
     render(results, app.options.format ?? if std.sys.Stdio.is_tty(1) { .Table } else { .Csv })?
 }

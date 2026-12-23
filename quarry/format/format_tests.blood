@@ -25,18 +25,20 @@ test "a file comes back as it was read" {
 }
 
 test "normalizing keeps quotes and fixes line ends" {
-    assert normalize_csv("a,b,\r\n\"x,\"\"y\"\"\",\"å\nb\",")? == "a,b,\n\"x,\"\"y\"\"\",\"å\nb\",\n"
-    assert normalize_csv("")? == ""
-    assert normalize_csv("\n")? == "\n"
+    assert normalize_csv("input", "a,b,\r\n\"x,\"\"y\"\"\",\"å\nb\",")? == "a,b,\n\"x,\"\"y\"\"\",\"å\nb\",\n"
+    assert normalize_csv("input", "")? == ""
+    assert normalize_csv("input", "\n")? == "\n"
 }
 
 test "semicolons or tabs separate the cells of a header without commas" {
     assert answer_over("id;price\n1;12,50\n2;1.234,50\n3;7", "select * from t")? == "id,price\n1,12.50\n2,\"1.234,50\"\n3,7"
     assert answer_over("id\tnote\n1\t12,50\n2\ta;b", "select * from t")? == "id,note\n1,\"12,50\"\n2,a;b"
-    assert answer_over("\"a;b\",c\n1,2;3", "select * from t")? == "a;b,c\n1,2;3"
+    assert answer_over("\"a;b\",c\n1,2;3", "select * from t")? == "\"a;b\",c\n1,2;3"
     assert answer_over("\"a,b\";c\r\n1;\"2,5\"", "select * from t")? == "\"a,b\",c\n1,\"2,5\""
     assert answer_over("a\n1;2", "select * from t")? == "a\n1;2"
-    assert normalize_csv("a;b\r\n\"x;y\";1,5")? == "a;b\n\"x;y\";1,5\n"
+    assert answer_over("name;price, net;units\nTea;1,50;2", "select * from t")? == "name,\"price, net\",units\nTea,1.50,2"
+    assert answer_over("x\n1", "select x as \"a;b\" from t")? == "\"a;b\"\n1"
+    assert normalize_csv("input", "a;b\r\n\"x;y\";1,5")? == "a;b\n\"x;y\";1,5\n"
 }
 
 test "a damaged file is refused with its line" {
@@ -45,13 +47,24 @@ test "a damaged file is refused with its line" {
         ("ab\"c", "t: quote inside an unquoted field on line 1"),
         ("\"a\"b", "t: text after a closing quote on line 1"),
         ("", "t: the first line must name the columns"),
-        ("a,A", "column already exists: A"),
-        ("a,", "a column needs a name"),
-        ("x\n1,2", "t: record 2 has 2 fields, expected 1"),
-        ("a,b\n1", "t: record 2 has 1 fields, expected 2"),
+        ("\n\r\n", "t: the first line must name the columns"),
+        ("x\n1,2", "t: line 2 has 2 cells, but the first line names 1 column"),
+        ("a,b\n1", "t: line 2 has 1 cell, but the first line names 2 columns"),
+        ("a,b\n\"x\ny\",1\n\n5", "t: line 5 has 1 cell, but the first line names 2 columns"),
     ] {
         assert refusal_over(bad.0, "select * from t") == bad.1
     }
+}
+
+test "columns without a name or with the same name can still be told apart" {
+    assert answer_over(",name,price\n0,Tea,4.10", "select column1, name from t")? == "column1,name\n0,Tea"
+    assert answer_over("a,A,a,\n1,2,3,", "select * from t")? == "a,A_2,a_3,column4\n1,2,3,"
+}
+
+test "blank lines are skipped unless a blank cell is all a row has" {
+    assert answer_over("\r\na,b\r\n1,2\r\n\r\n3,4\r\n\r\n", "select * from t")? == "a,b\n1,2\n3,4"
+    assert answer_over("a\n1\n\n2", "select count(*) as n from t")? == "n\n3"
+    assert refusal_over("a,b\n1,2\n\"\"", "select 1 from t") == "t: line 3 has 1 cell, but the first line names 2 columns"
 }
 
 test "a byte order mark is not part of the first name" {

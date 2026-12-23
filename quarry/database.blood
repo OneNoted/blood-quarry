@@ -77,7 +77,10 @@ fn Database.check_references(db: Database) fails { Error } {
         for i in 0..table.columns.len() {
             let column = table.columns[i]
             let .Some(link) = column.parent else { continue }
-            let parent = db.tables[db.locate(link.table)?]
+            let .Some(at) = db.position(link.table) else {
+                fail .Invalid("${table.name}.${column.name} refers to a table that does not exist: ${link.table}")
+            }
+            let parent = db.tables[at]
             let slot = parent.column(Name.plain(link.column))?
             let key = parent.columns[slot]
             let index = parent.index_on(slot)

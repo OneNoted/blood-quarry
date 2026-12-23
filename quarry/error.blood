@@ -12,7 +12,7 @@ pub enum Error {
     Parameters { needed: u64, given: u64 }
     Refused { column: str, reason: Refusal }
     Csv { table: str, error: csv.Error }
-    Ragged { table: str, record: u64, fields: u64, columns: u64 }
+    Ragged { table: str, line: u64, cells: u64, columns: u64 }
     Damaged { reason: str }
 }
 
@@ -40,6 +40,8 @@ fn Kind.name(k: Kind) -> str {
 
 priv const MAX_LISTED: u64 = 40
 
+fn counted(n: u64, thing: str) -> str { if n == 1 { "1 $thing" } else { "$n ${thing}s" } }
+
 priv fn list_names(names: [str]) -> str {
     if names.len() <= MAX_LISTED { return std.text.join(names.to_vec(), ", ") }
     "${std.text.join(names[..MAX_LISTED].to_vec(), ", ")} and ${names.len() - MAX_LISTED} more"
@@ -57,6 +59,7 @@ pub fn Error.message(e: Error) -> str {
     match e {
         .Syntax { expected, at } => "expected $expected at byte $at",
         .Invalid(rule) => rule.clone(),
+        .Missing { kind: .Type, name } => "no such type: $name; the types are ${Type.list()}",
         .Missing { kind, name } => "no such ${kind.name()}: $name",
         .Taken { kind, name } => "${kind.name()} already exists: $name",
         .NoColumn { name, known, .. } if known.is_empty() => "no such column: $name",
@@ -64,7 +67,7 @@ pub fn Error.message(e: Error) -> str {
         .Ambiguous { column, .. } => "ambiguous column: $column",
         .NotNumber(found) => "expected a number, found ${found.describe()}",
         .Overflow(kind) => "${kind.name()} overflow",
-        .Parameters { needed, given } => "the SQL has $needed places for a value and got $given",
+        .Parameters { needed, given } => "the SQL has ${counted(needed, "question mark")} and got ${counted(given, "value")}",
         .Refused { column, reason } => match reason {
             .Null => "$column cannot be null",
             .Duplicate => "$column already has this value",
@@ -73,7 +76,7 @@ pub fn Error.message(e: Error) -> str {
             .Orphan(parent) => "$column refers to a value that is not in $parent",
         },
         .Csv { table, error } => "$table: ${describe_csv(error)}",
-        .Ragged { table, record, fields, columns } => "$table: record $record has $fields fields, expected $columns",
+        .Ragged { table, line, cells, columns } => "$table: line $line has ${counted(cells, "cell")}, but the first line names ${counted(columns, "column")}",
         .Damaged(reason) => "damaged database: $reason",
     }
 }
@@ -95,13 +98,19 @@ pub fn Error.explain(e: Error, sql: str) -> str {
     }
 }
 
+priv const SHOWN_BYTES: u64 = 100
+
 priv fn point_at(sql: str, at: u64, problem: str) -> str {
     let before: view str = sql[..at]
     let start = if (try before.rfind("\n")).ok() is .Some(newline) { newline + 1 } else { 0 }
     let end = sql.find_from("\n", at) ?? sql.len()
-    let line = before.count("\n") + 1
-    let indent = " ".repeat(char_count(sql[start..at]))
-    "line $line: $problem\n  ${sql[start..end]}\n  $indent^"
+    let from = if at - start > SHOWN_BYTES { sql.floor_char_boundary(at - SHOWN_BYTES) } else { start }
+    let to = if end - at > SHOWN_BYTES { sql.floor_char_boundary(at + SHOWN_BYTES) } else { end }
+    let head = if from > start { "..." } else { "" }
+    let tail = if to < end { "..." } else { "" }
+    let indent = " ".repeat(head.len())
+    for c in sql[from..at].chars() { indent.push(if c == '\t' { "\t" } else { " " }) }
+    "line ${before.count("\n") + 1}: $problem\n  $head${sql[from..to]}$tail\n  $indent^"
 }
 
 priv fn describe_csv(error: csv.Error) -> str {

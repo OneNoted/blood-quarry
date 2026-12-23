@@ -81,14 +81,14 @@ priv fn Column.push_snapshot(c: Column, mut out: std.bytes.Bytes, edition: Editi
     }
 }
 
-struct Records { list: Vec<Vec<Cell>>, edition: Edition, next: u64 = 0 }
+struct Records { list: Vec<Record>, edition: Edition, next: u64 = 0 }
 
-fn Records.sees(r: Records, mark: str) -> bool { r.next < r.list.len() && r.list[r.next][0].text == mark }
+fn Records.sees(r: Records, mark: str) -> bool { r.next < r.list.len() && r.list[r.next].cells[0].text == mark }
 
 fn Records.take(mut r: Records, mark: str, width: u64) -> Vec<Cell> fails { Error } {
-    if !r.sees(mark) || r.list[r.next].len() != width { fail .Damaged("record ${r.next + 1} is not a valid $mark") }
+    if !r.sees(mark) || r.list[r.next].cells.len() != width { fail .Damaged("record ${r.next + 1} is not a valid $mark") }
     r.next += 1
-    r.list[r.next - 1].clone()
+    r.list[r.next - 1].cells.clone()
 }
 
 priv fn Records.value(r: Records, cell: Cell) -> Value { if cell.quoted { .Text(cell.text.clone()) } else { r.edition.read(cell.text) } }

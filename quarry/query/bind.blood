@@ -125,7 +125,7 @@ fn OrderKey.on(key: OrderKey, slot: u64) -> SortKey {
 fn OrderKey.output(key: OrderKey, fields: [Field]) -> Option<SortKey> fails { Error } {
     match key.by {
         .Literal(.Integer(n)) => {
-            if n < 1 || n.to_u64() > fields.len() { fail .Invalid("ORDER BY $n is not one of the ${fields.len()} columns") }
+            if n < 1 || n.to_u64() > fields.len() { fail .Invalid("ORDER BY $n does not fit: the result has ${counted(fields.len(), "column")}") }
             .Some(key.on(n.to_u64() - 1))
         }
         .Column(name) => if find_field(fields, name)? is .Some(slot) { .Some(key.on(slot)) } else { .None }

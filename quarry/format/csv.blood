@@ -2,6 +2,10 @@ namespace quarry
 
 struct Cell { text: str, quoted: bool }
 
+struct Record { line: u64, cells: Vec<Cell> }
+
+priv fn Record.is_blank(r: Record) -> bool { r.cells.len() == 1 && r.cells[0].text.is_empty() && !r.cells[0].quoted }
+
 priv const DIALECT: csv.Options = csv.Options {
     strict_quotes: true,
     max_field_bytes: 1_073_741_824,
@@ -23,42 +27,65 @@ pub fn Table.from_csv(name: str, text: str) -> Table fails { Error } {
     let records = try { read_records(text[start..], delimiter)? } catch {
         error => fail .Csv { table: name.clone(), error },
     }
-    if records.is_empty() { fail .Invalid("$name: the first line must name the columns") }
-    let table = Table { name: name.clone(), columns: [Column { name: cell.text.clone() } for cell in records[0]], rows: [] }
+    let head = records.find_index({ record => !record.is_blank() }) ?? fail .Invalid("$name: the first line must name the columns")
+    let table = Table { name: name.clone(), columns: name_columns(records[head].cells), rows: [] }
     table.check_definition()?
-    for i in 1..records.len() {
-        if records[i].len() != table.columns.len() {
-            fail .Ragged { table: name.clone(), record: i + 1, fields: records[i].len(), columns: table.columns.len() }
+    for record in records.view_of()[head + 1..] {
+        if record.cells.len() == table.columns.len() {
+            table.rows.push([cell.value(delimiter) for cell in record.cells])
+        } else if !record.is_blank() {
+            fail .Ragged { table: name.clone(), line: record.line, cells: record.cells.len(), columns: table.columns.len() }
         }
-        table.rows.push([cell.value(delimiter) for cell in records[i]])
     }
     table
 }
 
+priv fn name_columns(head: [Cell]) -> Vec<Column> {
+    let columns: Vec<Column> = []
+    for i in 0..head.len() {
+        let wanted = if head[i].text.is_empty() { "column${i + 1}" } else { head[i].text.clone() }
+        let name = wanted.clone()
+        let copy: u64 = 1
+        while columns.any({ c => c.name.eq_ignore_ascii_case(name) }) {
+            copy += 1
+            name = "${wanted}_$copy"
+        }
+        columns.push(Column { name })
+    }
+    columns
+}
+
 priv fn find_delimiter(text: str) -> u8 {
-    let found: u8 = ','
+    let commas: u64 = 0
+    let semicolons: u64 = 0
+    let tabs: u64 = 0
     let quoted = false
-    let bytes: [u8] = text
-    for c in bytes {
+    let head: [u8] = text[text.skip_bytes(0, { b => b == '\r' || b == '\n' })..]
+    for c in head {
         match c {
             '"' => quoted = !quoted,
-            ',' if !quoted => return c,
-            '\n' if !quoted => return found,
-            ';' | '\t' if !quoted && found == ',' => found = c,
+            _ if quoted => {}
+            ',' => commas += 1,
+            ';' => semicolons += 1,
+            '\t' => tabs += 1,
+            '\n' => break,
             _ => {}
         }
     }
-    found
+    if semicolons > commas && semicolons >= tabs { ';' } else if tabs > commas { '\t' } else { ',' }
 }
 
-priv fn read_records(text: str, delimiter: u8) -> Vec<Vec<Cell>> fails { csv.Error } {
+priv fn read_records(text: str, delimiter: u8) -> Vec<Record> fails { csv.Error } {
     let bytes: [u8] = text
     let dialect = csv.Options { delimiter, ..DIALECT }
     let cursor = csv.Cursor.new(0, 1)
     let spans: Vec<csv.FieldSpan> = []
-    let records: Vec<Vec<Cell>> = []
+    let records: Vec<Record> = []
+    let line: u64 = 1
     while cursor.next_row(bytes, dialect, mut spans)? is .Some(row) {
-        records.push(if row.fields == 0 { [Cell { text: "", quoted: false }] } else { [read_cell(text, span) for span in spans] })
+        let cells: Vec<Cell> = if row.fields == 0 { [Cell { text: "", quoted: false }] } else { [read_cell(text, span) for span in spans] }
+        records.push(Record { line, cells })
+        line = row.line
     }
     records
 }
@@ -76,7 +103,8 @@ pub fn ResultSet.to_csv(r: ResultSet) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0..r.columns.len() {
         if i > 0 { out.push_byte(',') }
-        csv.write_field(mut out, r.columns[i], DIALECT)
+        let name = r.columns[i]
+        push_text(mut out, name, !name.contains(";") && !name.contains("\t"))
     }
     out.push_byte('\n')
     for row in r.rows {
@@ -93,14 +121,15 @@ priv fn push_cells(mut out: std.bytes.Bytes, row: [Value]) {
     }
 }
 
-pub fn normalize_csv(text: str) -> str fails { Error } {
+pub fn normalize_csv(name: str, text: str) -> str fails { Error } {
     let delimiter = find_delimiter(text)
-    let records = try { read_records(text, delimiter)? } catch { error => fail .Csv { table: "input", error } }
+    let records = try { read_records(text, delimiter)? } catch { error => fail .Csv { table: name.clone(), error } }
     let out = std.bytes.Bytes.new()
     for record in records {
-        for i in 0..record.len() {
+        for i in 0..record.cells.len() {
             if i > 0 { out.push_byte(delimiter) }
-            if record[i].quoted { push_quoted(mut out, record[i].text, "\"") } else { out.push_str(record[i].text) }
+            let cell = record.cells[i]
+            if cell.quoted { push_quoted(mut out, cell.text, "\"") } else { out.push_str(cell.text) }
         }
         out.push_byte('\n')
     }

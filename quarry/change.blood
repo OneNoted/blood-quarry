@@ -38,7 +38,7 @@ priv fn Database.insert(mut db: Database, table: str, columns: Option<Vec<Name>>
             let reader = db.reader(parameters)
             let result = reader.query(query)?
             if result.fields.len() != targets.len() {
-                fail .Invalid("the query returns ${result.fields.len()} columns for ${targets.len()} targets")
+                fail .Invalid("the query returns ${counted(result.fields.len(), "column")} for ${targets.len()}")
             }
             result.rows
         }
@@ -51,7 +51,7 @@ priv fn Database.insert(mut db: Database, table: str, columns: Option<Vec<Name>>
 }
 
 priv fn constant_row(row: [Option<Expr>], targets: [u64], blank: [Value], parameters: [Value]) -> Vec<Value> fails { Error } {
-    if row.len() != targets.len() { fail .Invalid("a row has ${row.len()} values for ${targets.len()} columns") }
+    if row.len() != targets.len() { fail .Invalid("a row has ${counted(row.len(), "value")} for ${counted(targets.len(), "column")}") }
     let scope = Scope { fields: [], parameters, items: [] }
     let values: Vec<Value> = []
     for i in 0..row.len() {

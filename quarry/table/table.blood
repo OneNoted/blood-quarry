@@ -151,7 +151,7 @@ fn Table.insert(mut t: Table, targets: [u64], move rows: Vec<Vec<Value>>) fails 
     let from = t.rows.len()
     for row in rows {
         if row.len() != targets.len() {
-            fail .Ragged { table: t.name.clone(), record: t.rows.len() - from + 1, fields: row.len(), columns: targets.len() }
+            fail .Invalid("a row has ${counted(row.len(), "value")} for ${counted(targets.len(), "column")}")
         }
         let full = t.blank_row()
         for i in 0..targets.len() { full[targets[i]] = row[i].clone() }

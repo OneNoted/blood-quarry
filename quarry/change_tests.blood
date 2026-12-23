@@ -20,7 +20,7 @@ test "an insert from the same table reads it as it was" {
 }
 
 test "an insert from a query checks its shape even without rows" {
-    assert refusal("$PAIRS insert into t select a from t limit 0") == "the query returns 1 columns for 2 targets"
+    assert refusal("$PAIRS insert into t select a from t limit 0") == "the query returns 1 column for 2"
     assert refusal("$PAIRS insert into t select * from t") == "t.a already has this value"
     assert refusal("$PAIRS insert into t select a+3,'x' from t") == "t.b holds integer, not text"
 }

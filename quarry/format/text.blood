@@ -4,10 +4,10 @@ namespace quarry
 priv struct TextColumn { width: u64, right: bool }
 
 pub fn ResultSet.to_text(r: ResultSet) -> str {
-    let columns: Vec<TextColumn> = [TextColumn { width: char_count(name), right: !r.rows.is_empty() } for name in r.columns]
+    let columns: Vec<TextColumn> = [TextColumn { width: name.char_count(), right: !r.rows.is_empty() } for name in r.columns]
     for row in r.rows {
         for i in 0..columns.len() {
-            columns[i].width = std.num.max(columns[i].width, char_count(row[i].display()))
+            columns[i].width = std.num.max(columns[i].width, row[i].display().char_count())
             if row[i] is .Text(_) { columns[i].right = false }
         }
     }
@@ -26,7 +26,7 @@ priv fn Value.display(v: Value) -> str {
 priv fn push_line(mut out: str, cells: Vec<str>, columns: [TextColumn]) {
     let line = ""
     for i in 0..cells.len() {
-        let padding = " ".repeat(columns[i].width - char_count(cells[i]))
+        let padding = " ".repeat(columns[i].width - cells[i].char_count())
         if i > 0 { line.push("  ") }
         if columns[i].right { line.push(padding) }
         line.push(cells[i])

@@ -3,7 +3,7 @@ namespace quarry
 test "schemas are checked when they are declared" {
     for bad in [
         ("create table t(x text, X any)", "column already exists: x"),
-        ("create table t(x money)", "no such type: money"),
+        ("create table t(x money)", "no such type: money; the types are any, integer, decimal, text"),
         ("create table t(x any); create table T(a any)", "table already exists: t"),
         ("create table t(a integer primary key, b text primary key)", "a table has at most one primary key"),
         ("create table t(\"\" any)", "expected a name at byte 47"),
@@ -75,7 +75,7 @@ test "references refuse orphans in both directions" {
     for sql in ["delete from p", "insert into c values(2)", "update p set id=2", "begin; delete from p; commit"] {
         assert refusal("$LINKS $sql") == "c.id refers to a value that is not in p.id"
     }
-    assert refusal("$LINKS drop table p") == "no such table: p"
+    assert refusal("$LINKS drop table p") == "c.id refers to a table that does not exist: p"
     assert answer("$LINKS begin; insert into c values(2); insert into p values(2); commit; select * from c")? == "id\n1\n\n2"
 }
 
