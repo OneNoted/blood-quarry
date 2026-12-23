@@ -31,6 +31,7 @@ test "explain names the steps without running them" {
     assert plan == "operator,detail\nlookup,t primary a\nfilter,where\nproject,1 columns"
     assert refusal("$PAIRS explain select * from t order by missing") == "no such column: missing"
     assert refusal("$PAIRS explain analyze select 'x'+a from t") == "expected a number, found text 'x'"
+    assert refusal("explain select 1") == "EXPLAIN needs a SELECT that reads a table"
 }
 
 test "an index finds a number whatever way it is written" {

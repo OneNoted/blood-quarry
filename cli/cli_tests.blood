@@ -35,6 +35,7 @@ test "prices add up" {
         assert quarry(["-f", "table", sql.clone(), "sales.csv"])?.out == "product  total\n───────  ─────\nCoffee   39.80\nTea       0.70\n"
         assert quarry(["-f", "jsonl", sql, "sales.csv"])?.out == "{\"product\":\"Coffee\",\"total\":39.80}\n{\"product\":\"Tea\",\"total\":0.70}\n"
         assert quarry(["-p", "0.15", "select product from sales where price > ?", "sales.csv"])?.out == "product\nCoffee\nTea\n"
+        assert quarry(["select 0.1 + 0.2 as sum"])?.out == "sum\n0.3\n"
     }
 }
 

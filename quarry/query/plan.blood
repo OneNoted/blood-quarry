@@ -6,30 +6,56 @@ struct Plan {
     stage: Stage
     projection: Projection
     distinct: bool
+    order: Vec<SortKey>
 }
 
 struct Projection { fields: Vec<Field> = [], values: Vec<Scalar> = [] }
 
 enum Stage {
     Rows
-    Groups { keys: Vec<u64>, aggregates: Vec<Aggregate>, having: Option<Scalar> }
+    Groups { keys: Vec<Scalar>, aggregates: Vec<Aggregate>, having: Option<Scalar> }
     Windows(Vec<Window>)
 }
 
-fn Plan.bind(select: Select, inputs: [Field], parameters: [Value]) -> Plan fails { Error } {
-    let scope = Scope { fields: inputs, parameters }
-    let filter: Option<Scalar> = if select.filter is .Some(e) { .Some(scope.bind_row(e, "WHERE")?) } else { .None }
-    let keys: Vec<u64> = [find_field(inputs, name)? for name in select.groups]
+fn Plan.bind(select: Select, order: [OrderKey], inputs: [Field], parameters: [Value]) -> Plan fails { Error } {
+    let scope = Scope { fields: inputs, parameters, items: select.items }
+    let filter = scope.bind_optional_row(select.filter, "WHERE")?
+    let keys: Vec<Scalar> = [scope.group_key(e)? for e in select.groups]
     let calls = Calls {}
-    let having: Option<Scalar> = if select.having is .Some(e) { .Some(scope.bind(e, mut calls)?) } else { .None }
-    let projection = scope.project(select.items, mut calls)?
+    let having = scope.bind_optional(select.having, mut calls)?
+    let projection = scope.without_aliases().project(select.items, mut calls)?
+    let sorting = scope.sort_keys(order, mut projection, mut calls)?
+    if select.distinct && projection.has_hidden() { fail .Invalid("with DISTINCT, ORDER BY takes selected columns only") }
     let stage = plan_stage(keys, calls, having)?
     if stage is .Groups { keys, having, .. } {
         for value in projection.values { value.check_grouped(keys, inputs)? }
         if having is .Some(having) { having.check_grouped(keys, inputs)? }
     }
-    Plan { width: inputs.len(), filter, stage, projection, distinct: select.distinct }
+    Plan { width: inputs.len(), filter, stage, projection, distinct: select.distinct, order: sorting }
 }
+
+priv fn Scope.group_key(s: Scope, e: Expr) -> Scalar fails { Error } {
+    let .Literal(.Integer(n)) = e else { return s.bind_row(e, "GROUP BY")? }
+    let at = n.to_u64().wrapping_sub(1)
+    if at < s.items.len() && s.items[at] is .Expr { value, .. } && s.items[..at].all({ item => item is .Expr { .. } }) {
+        return s.without_aliases().bind_row(value, "GROUP BY")?
+    }
+    fail .Invalid("GROUP BY $n is not one of the selected expressions")
+}
+
+priv fn Scope.sort_keys(s: Scope, order: [OrderKey], mut out: Projection, mut calls: Calls) -> Vec<SortKey> fails { Error } {
+    let keys: Vec<SortKey> = []
+    for key in order {
+        if key.output(out.fields)? is .Some(known) {
+            keys.push(known)
+        } else {
+            keys.push(key.on(position_of(mut out.values, s.bind(key.by, mut calls)?)))
+        }
+    }
+    keys
+}
+
+priv fn Projection.has_hidden(p: Projection) -> bool { p.values.len() > p.fields.len() }
 
 priv fn Scope.project(s: Scope, items: [Item], mut calls: Calls) -> Projection fails { Error } {
     let out = Projection {}
@@ -40,7 +66,10 @@ priv fn Scope.project(s: Scope, items: [Item], mut calls: Calls) -> Projection f
                 out.fields.push(output_field(bound, alias, s.fields, out.values.len() + 1))
                 out.values.push(bound)
             }
-            .All => for i in 0..s.fields.len() { out.push_field(s.fields, i) }
+            .All => {
+                if s.fields.is_empty() { fail .Invalid("* needs a table: SELECT * FROM ...") }
+                for i in 0..s.fields.len() { out.push_field(s.fields, i) }
+            }
             .AllOf(table) => {
                 let slots: Vec<u64> = [i for i in 0..s.fields.len() if s.fields[i].table.eq_ignore_ascii_case(table)]
                 if slots.is_empty() { fail .Missing { kind: .Table, name: table.clone() } }
@@ -56,7 +85,7 @@ priv fn Projection.push_field(mut p: Projection, fields: [Field], slot: u64) {
     p.values.push(.Slot(slot))
 }
 
-priv fn plan_stage(move keys: Vec<u64>, move calls: Calls, move having: Option<Scalar>) -> Stage fails { Error } {
+priv fn plan_stage(move keys: Vec<Scalar>, move calls: Calls, move having: Option<Scalar>) -> Stage fails { Error } {
     let grouped = keys.len() > 0 || calls.aggregates.len() > 0
     if calls.windows.len() > 0 {
         if grouped || having is .Some(_) { fail .Invalid("a window function cannot be used with GROUP BY or aggregates") }
@@ -77,10 +106,11 @@ priv fn output_field(e: Scalar, alias: Option<str>, inputs: [Field], position: u
     }
 }
 
-fn Scalar.check_grouped(e: Scalar, keys: [u64], inputs: [Field]) fails { Error } {
+fn Scalar.check_grouped(e: Scalar, keys: [Scalar], inputs: [Field]) fails { Error } {
+    if keys.any({ key => key == e }) { return }
     match e {
         .Literal(_) => {}
-        .Slot(at) => if at < inputs.len() && !keys.any({ key => key == at }) {
+        .Slot(at) => if at < inputs.len() {
             fail .Invalid("${inputs[at].name} is neither grouped nor aggregated")
         }
         .Unary { value, .. } => value.check_grouped(keys, inputs)?,
@@ -97,7 +127,8 @@ fn Scalar.check_grouped(e: Scalar, keys: [u64], inputs: [Field]) fails { Error }
             value.check_grouped(keys, inputs)?
             for option in options { option.check_grouped(keys, inputs)? }
         }
-        .Case { arms, otherwise } => {
+        .Case { subject, arms, otherwise } => {
+            if subject is .Some(subject) { subject.check_grouped(keys, inputs)? }
             for arm in arms {
                 arm.0.check_grouped(keys, inputs)?
                 arm.1.check_grouped(keys, inputs)?
@@ -138,7 +169,7 @@ fn Plan.run(p: Plan, rows: [Vec<Value>], visits: [u64], wanted: u64, mut metrics
                 if p.keeps(rows[at], mut metrics)? { groups.add(rows[at], keys, aggregates)? }
             }
             metrics.groups = groups.len()
-            for group in groups.finish(keys, aggregates, p.width)? {
+            for group in groups.finish(aggregates, p.width)? {
                 if out.is_full() { break }
                 if having is .Some(having) && !having.holds(group)? { continue }
                 p.emit(group, mut out, mut metrics)?

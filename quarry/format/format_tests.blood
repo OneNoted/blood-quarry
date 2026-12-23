@@ -94,6 +94,17 @@ test "a value survives JSON" {
     for word in ["1.", "01", "true", "1e999", "[]"] { assert (try std.json.decode<Value>(word)).is_err() }
 }
 
+test "decimals are bare numbers in JSON and line up in a table" {
+    let result = only_result("select 19.90 as price, 5. as whole union select -0.5, 12.25")?
+    assert result.to_json()? == "[{\"price\":19.90,\"whole\":5},{\"price\":-0.5,\"whole\":12.25}]\n"
+    assert result.to_text() == "price  whole\n─────  ─────\n19.90      5\n -0.5  12.25\n"
+}
+
+priv fn only_result(sql: str) -> ResultSet fails { Error } {
+    let db = Database.new()
+    db.run(sql, [])?[0].clone()
+}
+
 test "text lines columns up and puts integers on the right" {
     let result = ResultSet { columns: ["name", "n"], rows: [[.Text("Åsa"), .Integer(5)], [.Text("Bo\nB"), .Integer(-120)], [.Null, .Null]] }
     assert result.to_text() == "name      n\n─────  ────\nÅsa       5\nBo\\nB  -120\nnull   null\n"

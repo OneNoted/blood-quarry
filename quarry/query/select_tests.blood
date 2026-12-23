@@ -18,6 +18,12 @@ test "names are checked even without rows" {
         ("select id,id from t order by id", "ambiguous column: id"),
         ("select id from t order by b", "no such column: b"),
         ("select id as x from t order by t.x", "no such column: t.x"),
+        ("select id as x from t union select id from t order by id", "no such column: id"),
+        ("select id from t union select id from t order by id+1", "after UNION, ORDER BY takes names and positions of columns only"),
+        ("select distinct id from t order by id+1", "with DISTINCT, ORDER BY takes selected columns only"),
+        ("select *", "* needs a table: SELECT * FROM ..."),
+        ("select t.*", "no such table: t"),
+        ("select id", "no such column: id"),
     ] {
         assert refusal_over("id", bad.0) == bad.1
     }
@@ -35,6 +41,34 @@ test "distinct works on projected values before the limit" {
     assert answer_over(s, "select distinct n from t limit 2")? == "n\n1\n\"1\""
     assert answer_over(s, "select distinct n from t order by n")? == "n\n\n1\n2\n\"1\""
     assert answer_over(s, "select distinct n is null as missing from t group by n")? == "missing\n0\n1"
+}
+
+test "a select can do without a table" {
+    assert answer("select 1 + 1 as two, 'x' where 1")? == "two,expr2\n2,x"
+    assert answer("select 1 where 0")? == "expr1"
+    assert answer("select 1.5 as n union select 'a' union select 1 order by n desc")? == "n\na\n1.5\n1"
+    assert answer("select count(*), sum(1), max(2.5) having 1")? == "expr1,expr2,expr3\n1,1,2.5"
+    assert answer("create table t(a integer, b text); insert into t select 7, 'x'; select * from t")? == "a,b\n7,x"
+}
+
+test "rows can be sorted by an expression or a column that is not shown" {
+    let s = "name,price,units\nA,2.50,4\nB,19.99,1\nC,1,1"
+    assert answer_over(s, "select name from t order by price")? == "name\nC\nA\nB"
+    assert answer_over(s, "select name from t order by price * units desc limit 2")? == "name\nB\nA"
+    assert answer_over(s, "select name, price * units as total from t order by -total limit 1")? == "name,total\nB,19.99"
+    assert answer_over(s, "select name as price from t order by price desc")? == "price\nC\nB\nA"
+    assert answer_over(s, "select units from t group by units order by sum(price), units")? == "units\n4\n1"
+    assert answer_over(s, "select distinct units * 2 from t order by units * 2")? == "expr1\n2\n8"
+    assert answer_over(s, "select * from t order by length(name), units desc, price limit 1")? == "name,price,units\nA,2.50,4"
+}
+
+test "an alias can be used in every clause and a column goes first" {
+    let s = "a,b\n1,10\n2,20\n3,5"
+    assert answer_over(s, "select a * b as total from t where total > 12 order by total")? == "total\n15\n40"
+    assert answer_over(s, "select a % 2 as odd, sum(b) as total from t group by odd having total > 15")? == "odd,total\n0,20"
+    assert answer_over(s, "select b as a from t where a = 1")? == "a\n10"
+    assert refusal_over(s, "select sum(a) as total from t where total > 1") == "WHERE cannot contain an aggregate"
+    assert refusal_over(s, "select a as x, x + 1 from t") == "no such column: x"
 }
 
 test "several sort keys are stable and come before the limit" {

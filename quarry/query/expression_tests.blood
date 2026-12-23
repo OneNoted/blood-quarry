@@ -75,6 +75,49 @@ test "functions check their arguments" {
     }
 }
 
+test "decimals add up exactly and mix with integers" {
+    assert answer("select 0.1 + 0.2, 1 + .5, 2.50 * 3, -1.5, abs(-0.25), 1.10 - 1.1")? == "expr1,expr2,expr3,expr4,expr5,expr6\n0.3,1.5,7.50,-1.5,0.25,0.00"
+    assert answer("select 5 / 2, 5.0 / 2, 5. / 2, 7.5 / 2.5, 1e3, 1.5e-3")? == "expr1,expr2,expr3,expr4,expr5,expr6\n2,2.5,2.5,3,1000,0.0015"
+    assert answer("select 5.5 % 2, -5.5 % 2, 1 / 0.0, 1.5 % 0, null + 1.5")? == "expr1,expr2,expr3,expr4,expr5\n1.5,-1.5,,,"
+}
+
+test "a division without an end keeps sixteen digits" {
+    assert answer("select 1.0 / 3, 200.0 / 3, 0.0002 / 3, 1.0 / 4096")? == "expr1,expr2,expr3,expr4\n0.3333333333333333,66.66666666666667,0.00006666666666666667,0.000244140625"
+}
+
+test "decimals say when they overflow" {
+    let top = "79228162514264337593543950335."
+    for e in ["$top * 10", "$top + $top", "$top / 0.1", "round(1, $top)"] {
+        assert refusal("select $e") == "decimal overflow"
+    }
+    assert refusal("select 0.12345678901234567890123456789").starts_with("expected a number of at most 28 digits at byte")
+}
+
+test "numbers compare by value and come before text" {
+    let sql = "select 1 = 1.0, 1.10 = 1.1, 2 < 2.5, 9 < '1', 2 in (1.5, 2.0), 0.5 between 0 and 1, nullif(1.0, 1) is null"
+    assert answer(sql)? == "expr1,expr2,expr3,expr4,expr5,expr6,expr7\n1,1,1,1,1,1,1"
+    assert answer_over("n\n10\n2.5\n\nx\n-1.50\n9", "select n from t order by n")? == "n\n\n-1.50\n2.5\n9\n10\nx"
+    assert answer_over("n\n0.0\n0.5", "select n from t where n")? == "n\n0.5"
+}
+
+test "round goes away from zero and shows the places it was asked for" {
+    let sql = "select round(2.5), round(-2.5), round(1.005, 2), round(7, 2), round(2.5, 3), round(1.25, -1), round(1.5, null), round(null)"
+    assert answer(sql)? == "expr1,expr2,expr3,expr4,expr5,expr6,expr7,expr8\n3,-3,1.01,7.00,2.500,1,,"
+    assert answer("select round(5) / 2")? == "expr1\n2.5"
+}
+
+test "case can compare one value with each branch" {
+    let sql = "select case n when 1 then 'one' when 2.0 then 'two' when null then 'never' else 'many' end as word from t"
+    assert answer_over("n\n1\n2\n3\n\n", sql)? == "word\none\ntwo\nmany\nmany"
+    assert answer("select case 1 when 2 then 3 end")? == "expr1\n"
+}
+
+test "text functions read a number as it is printed" {
+    let sql = "select n from t where n like '1.%'"
+    assert answer_over("n\n1.10\n2.0\n1.2.3", sql)? == "n\n1.10\n1.2.3"
+    assert answer("select length(1.50), upper(7), trim(-0.5) = '-0.5'")? == "expr1,expr2,expr3\n4,\"7\",1"
+}
+
 test "text functions count code points and fold ASCII case" {
     let s = "s,n\n åBc🚗 ,-5\n,"
     assert answer_over(s, "select upper(trim(s)), lower(s), length(s), abs(n) from t")? == "expr1,expr2,expr3,expr4\nåBC🚗, åbc🚗 ,6,5\n,,,"

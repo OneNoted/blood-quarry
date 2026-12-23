@@ -78,6 +78,11 @@ priv fn Value.rank(v: Value) -> u8 {
 
 priv fn whole_part(d: decimal.Decimal) -> Option<i64> { if d.is_integer() { try d.to_i64_trunc() } else { .None } }
 
+fn Value.is_identical(a: Value, b: Value) -> bool {
+    if a is .Decimal(x) && b is .Decimal(y) { return x.exact_eq(y) }
+    a.kind() == b.kind() && a == b
+}
+
 pub fn Value.from_cell(text: str) -> Value {
     let value = Value.from_whole_cell(text)
     if !(value is .Text(_)) { return value }

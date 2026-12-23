@@ -23,6 +23,13 @@ test "offset zero reads the current row and a huge one reads nothing" {
     assert answer("$PAIRS $sql")? == "expr1,expr2\n1,\n2,\n3,"
 }
 
+test "windows rank and split by expressions" {
+    let sql = "select name, rank() over(partition by lower(name) order by price * units desc) as r from t order by lower(name), r"
+    assert answer_over("name,price,units\na,1.5,2\nA,0.5,9\nb,2,1\na,3,1", sql)? == "name,r\nA,1\na,2\na,2\nb,1"
+    assert answer_over("n\n1\n2.5\n", "select n from t order by lag(n) over(order by n desc)")? == "n\n2.5\n1"
+    assert answer_over("n\n2\n1.5", "select n, n - lag(n, 1, 0) over(order by n) as step from t order by n")? == "n,step\n1.5,1.5\n2,0.5"
+}
+
 test "windows need a plain projection" {
     for bad in [
         ("select rank() over(),sum(a) from t", "a window function cannot be used with GROUP BY or aggregates"),
@@ -30,7 +37,7 @@ test "windows need a plain projection" {
         ("update t set a=rank() over()", "SET cannot contain a window function"),
         ("insert into t values(5,rank() over())", "VALUES cannot contain a window function"),
         ("select lag(rank() over()) over() from t", "a window function cannot contain a window function"),
-        ("select rank() over(order by 1) from t", "a window is ordered by column names, not positions"),
+        ("select rank() over(order by 1) from t", "a window is ordered by expressions, not positions"),
     ] {
         assert refusal("$PAIRS ${bad.0}") == bad.1
     }

@@ -36,6 +36,9 @@ test "syntax errors say what was expected and where" {
         ("select", "expected an expression at byte 6"),
         ("select a, from t", "expected an expression at byte 10"),
         ("select * as x from t", "expected from at byte 9"),
+        ("select a b c from t", "expected from at byte 11"),
+        ("select a from t limit 1.5", "expected a whole number at byte 22"),
+        ("select case a then b end from t", "expected when at byte 14"),
         ("select * from t limit -1", "expected a whole number at byte 22"),
         ("select * from t limit 18446744073709551616", "expected a smaller number at byte 22"),
         ("select a from t select b from t", "expected ; at byte 16"),
@@ -69,7 +72,7 @@ test "a query keeps qualified names, aliases and a zero limit" {
     let .Query(query) = script.statements[0] else { fail Error.Invalid("not a query") }
     assert query.body.limit == .Some(0)
     let select = query.body.first
-    assert select.from.table == "t" && select.items.len() == 3
+    assert select.from is .Some(from) && from.table == "t" && select.items.len() == 3
     assert select.items[0] is .AllOf("t")
     assert select.items[1] is .Expr { value: .Column(name), alias: .Some("price") } && name.text() == "t.Unit Price"
     assert select.items[2] is .Expr { value: .Column(name), alias: .None } && name.text() == "id"

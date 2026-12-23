@@ -3,7 +3,7 @@ namespace quarry
 struct Field { table: str, name: str }
 
 @derive(Copy)
-struct Scope { fields: [Field], parameters: [Value] }
+struct Scope { fields: [Field], parameters: [Value], items: [Item] }
 
 struct Calls { aggregates: Vec<Aggregate> = [], windows: Vec<Window> = [] }
 
@@ -12,33 +12,35 @@ fn Name.matches(n: Name, field: Field) -> bool {
     n.column.eq_ignore_ascii_case(field.name)
 }
 
-priv fn find_field(fields: [Field], name: Name) -> u64 fails { Error } {
+priv fn find_field(fields: [Field], name: Name) -> Option<u64> fails { Error } {
     let found: Option<u64> = .None
     for i in 0..fields.len() {
         if !name.matches(fields[i]) { continue }
         if found is .Some(_) { fail .Ambiguous(name.text()) }
         found = .Some(i)
     }
-    found ?? fail .Missing { kind: .Column, name: name.text() }
+    found
 }
+
+fn Name.unknown(n: Name) -> Error { .Missing { kind: .Column, name: n.text() } }
 
 fn Scope.bind_row(s: Scope, e: Expr, place: str) -> Scalar fails { Error } {
     let calls = Calls {}
     let bound = s.bind(e, mut calls)?
-    calls.refuse(0, 0, place)?
+    if calls.aggregates.len() > 0 { fail .Invalid("$place cannot contain an aggregate") }
+    if calls.windows.len() > 0 { fail .Invalid("$place cannot contain a window function") }
     bound
 }
 
-fn Calls.refuse(c: Calls, aggregates: u64, windows: u64, place: str) fails { Error } {
-    if c.aggregates.len() > aggregates { fail .Invalid("$place cannot contain an aggregate") }
-    if c.windows.len() > windows { fail .Invalid("$place cannot contain a window function") }
+fn Scope.bind_optional_row(s: Scope, e: Option<Expr>, place: str) -> Option<Scalar> fails { Error } {
+    if e is .Some(some) { .Some(s.bind_row(some, place)?) } else { .None }
 }
 
 fn Scope.bind(s: Scope, e: Expr, mut calls: Calls) -> Scalar fails { Error } {
     match e {
-        .Literal(value) => .Literal(value.clone()),
-        .Parameter(at) => .Literal(s.parameters[at].clone()),
-        .Column(name) => .Slot(find_field(s.fields, name)?),
+        .Literal(value) => .Literal(Constant { value: value.clone() }),
+        .Parameter(at) => .Literal(Constant { value: s.parameters[at].clone() }),
+        .Column(name) => s.bind_name(name, mut calls)?,
         .Unary { op, value } => .Unary { op, value: s.bind(value, mut calls)? },
         .Binary { op, left, right } => {
             let left = s.bind(left, mut calls)?
@@ -53,59 +55,90 @@ fn Scope.bind(s: Scope, e: Expr, mut calls: Calls) -> Scalar fails { Error } {
             let value = s.bind(value, mut calls)?
             .In { value, options: [s.bind(o, mut calls)? for o in options] }
         }
-        .Case { arms, otherwise } => {
+        .Case { subject, arms, otherwise } => {
+            let subject = s.bind_optional(subject, mut calls)?
             let bound: Vec<(Scalar, Scalar)> = []
             for arm in arms {
                 let condition = s.bind(arm.0, mut calls)?
                 bound.push((condition, s.bind(arm.1, mut calls)?))
             }
-            .Case { arms: bound, otherwise: s.bind_optional(otherwise, mut calls)? }
+            .Case { subject, arms: bound, otherwise: s.bind_optional(otherwise, mut calls)? }
         }
         .Aggregate { function, distinct, argument, filter } => {
-            let before = (calls.aggregates.len(), calls.windows.len())
-            let argument = s.bind_optional(argument, mut calls)?
-            let filter = s.bind_optional(filter, mut calls)?
-            calls.refuse(before.0, before.1, "an aggregate")?
-            calls.aggregates.push(Aggregate { function, distinct, argument, filter })
-            .Slot(s.fields.len() + before.0)
+            let argument = s.bind_optional_row(argument, "an aggregate")?
+            let filter = s.bind_optional_row(filter, "an aggregate")?
+            .Slot(s.fields.len() + position_of(mut calls.aggregates, Aggregate { function, distinct, argument, filter }))
         }
-        .Rank { kind, over } => {
-            calls.windows.push(s.window(.Rank(kind), over)?)
-            .Slot(s.fields.len() + calls.windows.len() - 1)
-        }
+        .Rank { kind, over } => .Slot(s.fields.len() + position_of(mut calls.windows, s.window(.Rank(kind), over)?)),
         .Neighbor { side, value, offset, fallback, over } => {
-            let before = calls.windows.len()
-            let value = s.bind(value, mut calls)?
-            let fallback = s.bind_optional(fallback, mut calls)?
-            calls.refuse(calls.aggregates.len(), before, "a window function")?
-            calls.windows.push(s.window(.Neighbor { side, value, offset, fallback }, over)?)
-            .Slot(s.fields.len() + before)
+            let value = s.bind_row(value, "a window function")?
+            let fallback = s.bind_optional_row(fallback, "a window function")?
+            .Slot(s.fields.len() + position_of(mut calls.windows, s.window(.Neighbor { side, value, offset, fallback }, over)?))
         }
     }
 }
 
-priv fn Scope.bind_optional(s: Scope, e: Option<Expr>, mut calls: Calls) -> Option<Scalar> fails { Error } {
+priv fn position_of<T: std.Eq>(mut known: Vec<T>, move wanted: T) -> u64 {
+    for i in 0..known.len() { if known[i] == wanted { return i } }
+    known.push(wanted)
+    known.len() - 1
+}
+
+priv fn Scope.bind_name(s: Scope, name: Name, mut calls: Calls) -> Scalar fails { Error } {
+    if find_field(s.fields, name)? is .Some(slot) { return .Slot(slot) }
+    for item in s.items {
+        if name.table is .None && item is .Expr { value, alias: .Some(alias) } && alias.eq_ignore_ascii_case(name.column) {
+            return s.without_aliases().bind(value, mut calls)?
+        }
+    }
+    fail name.unknown()
+}
+
+fn Scope.without_aliases(s: Scope) -> Scope from { s } { Scope { items: s.items[..0], ..s } }
+
+fn Scope.bind_optional(s: Scope, e: Option<Expr>, mut calls: Calls) -> Option<Scalar> fails { Error } {
     if e is .Some(some) { .Some(s.bind(some, mut calls)?) } else { .None }
 }
 
 priv fn Scope.window(s: Scope, move call: WindowCall, over: Over) -> Window fails { Error } {
-    let partition: Vec<SortKey> = [SortKey.ascending(find_field(s.fields, name)?) for name in over.partition]
-    Window { call, partition, order: bind_order(over.order, s.fields)? }
+    let keys: Vec<Scalar> = [s.bind_row(e, "a window function")? for e in over.partition]
+    let order: Vec<SortKey> = []
+    for key in over.order {
+        order.push(key.on(keys.len()))
+        keys.push(s.bind_row(key.by, "a window function")?)
+    }
+    let partition: Vec<SortKey> = [SortKey { slot, descending: false, nulls_first: true } for slot in 0..over.partition.len()]
+    Window { call, keys, partition, order }
 }
 
-@derive(Copy)
+@derive(Copy, Eq)
 struct SortKey { slot: u64, descending: bool, nulls_first: bool }
 
-fn SortKey.ascending(slot: u64) -> SortKey { SortKey { slot, descending: false, nulls_first: true } }
+fn OrderKey.on(key: OrderKey, slot: u64) -> SortKey {
+    SortKey { slot, descending: key.descending, nulls_first: key.nulls_first }
+}
 
-priv fn bind_order(order: [OrderKey], fields: [Field]) -> Vec<SortKey> fails { Error } {
+fn OrderKey.output(key: OrderKey, fields: [Field]) -> Option<SortKey> fails { Error } {
+    match key.by {
+        .Literal(.Integer(n)) => {
+            if n < 1 || n.to_u64() > fields.len() { fail .Invalid("ORDER BY $n is not one of the ${fields.len()} columns") }
+            .Some(key.on(n.to_u64() - 1))
+        }
+        .Column(name) => if find_field(fields, name)? is .Some(slot) { .Some(key.on(slot)) } else { .None }
+        _ => .None,
+    }
+}
+
+fn bind_output_order(order: [OrderKey], fields: [Field], operator: SetOperator) -> Vec<SortKey> fails { Error } {
     let keys: Vec<SortKey> = []
     for key in order {
-        let slot = match key.by {
-            .Name(name) => find_field(fields, name)?,
-            .Position(n) => n - 1,
+        if key.output(fields)? is .Some(known) {
+            keys.push(known)
+        } else if key.by is .Column(name) {
+            fail name.unknown()
+        } else {
+            fail .Invalid("after ${operator.name()}, ORDER BY takes names and positions of columns only")
         }
-        keys.push(SortKey { slot, descending: key.descending, nulls_first: key.nulls_first })
     }
     keys
 }

@@ -1,6 +1,6 @@
 namespace quarry
 
-struct Relation { fields: Vec<Field>, rows: Vec<Vec<Value>> }
+struct Relation { fields: Vec<Field>, rows: Vec<Vec<Value>>, order: Vec<SortKey> }
 
 struct Reader { tables: [Table], parameters: [Value], common: Vec<Table> = [] }
 
@@ -29,29 +29,33 @@ fn Relation.into_table(move r: Relation, name: str) -> Table fails { Error } {
 fn Reader.compound(r: Reader, query: Compound, mut metrics: Metrics) -> Relation fails { Error } {
     let limit = query.limit ?? std.u64.MAX
     let end = if limit == 0 { 0 } else { query.offset.saturating_add(limit) }
-    let streams = query.order.is_empty() && query.rest.is_empty()
-    let result = r.select(query.first, if streams { end } else { std.u64.MAX }, mut metrics)?
+    let single = query.rest.is_empty()
+    let wanted = if single && query.order.is_empty() { end } else { std.u64.MAX }
+    let result = if single {
+        r.select(query.first, query.order, wanted, mut metrics)?
+    } else {
+        r.select(query.first, [], wanted, mut metrics)?
+    }
     for branch in query.rest {
-        let other = r.select(branch.select, std.u64.MAX, mut metrics)?
+        let other = r.select(branch.select, [], std.u64.MAX, mut metrics)?
         if other.fields.len() != result.fields.len() {
             fail .Invalid("${branch.operator.name()} needs the same number of columns on both sides")
         }
         branch.operator.merge(mut result.rows, other.rows)
+        result.order = bind_output_order(query.order, result.fields, branch.operator)?
     }
-    if query.order.len() > 0 {
-        let keys = bind_output_order(query.order, result.fields)?
-        result.rows.sort_by { a, b => compare_rows(a, b, keys) }
-    }
+    result.sort()
     if end < result.rows.len() { result.rows.truncate(end) }
     if query.offset > 0 { result.rows.drop_front(std.num.min(query.offset, result.rows.len())) }
+    let width = result.fields.len()
+    for row in mut result.rows { row.truncate(width) }
     result
 }
 
-priv fn bind_output_order(order: [OrderKey], fields: [Field]) -> Vec<SortKey> fails { Error } {
-    for key in order {
-        if key.by is .Position(n) && (n == 0 || n > fields.len()) { fail .Invalid("ORDER BY $n is not one of the ${fields.len()} columns") }
-    }
-    bind_order(order, fields)?
+priv fn Relation.sort(mut r: Relation) {
+    if r.order.is_empty() { return }
+    let keys = std.mem.take(mut r.order)
+    r.rows.sort_by { a, b => compare_rows(a, b, keys) }
 }
 
 fn SetOperator.name(op: SetOperator) -> str {
@@ -79,14 +83,14 @@ fn SetOperator.merge(op: SetOperator, mut rows: Vec<Vec<Value>>, move other: Vec
     }
 }
 
-fn Reader.select(r: Reader, select: Select, wanted: u64, mut metrics: Metrics) -> Relation fails { Error } {
-    let table = r.table(select.from.table)?
-    let fields = table.fields(select.from.label)
+fn Reader.select(r: Reader, select: Select, order: [OrderKey], wanted: u64, mut metrics: Metrics) -> Relation fails { Error } {
+    let .Some(from) = select.from else { return Plan.bind(select, order, [], r.parameters)?.answer([[]], [0], wanted, mut metrics)? }
+    let table = r.table(from.table)?
+    let fields = table.fields(from.label)
     if select.joins.is_empty() {
-        let plan = Plan.bind(select, fields, r.parameters)?
+        let plan = Plan.bind(select, order, fields, r.parameters)?
         let visits = Access.plan(plan.filter, table).rows(table, mut metrics)
-        metrics.available = table.rows.len()
-        return Relation { rows: plan.run(table.rows, visits, wanted, mut metrics)?, fields: plan.projection.fields }
+        return plan.answer(table.rows, visits, wanted, mut metrics)?
     }
     let rows: Vec<Vec<Value>> = table.rows.clone()
     for join in select.joins {
@@ -96,8 +100,11 @@ fn Reader.select(r: Reader, select: Select, wanted: u64, mut metrics: Metrics) -
         metrics.joined.push(rows.len())
         fields = plan.fields
     }
-    metrics.available = rows.len()
-    let plan = Plan.bind(select, fields, r.parameters)?
     let visits: Vec<u64> = [i for i in 0..rows.len()]
-    Relation { rows: plan.run(rows, visits, wanted, mut metrics)?, fields: plan.projection.fields }
+    Plan.bind(select, order, fields, r.parameters)?.answer(rows, visits, wanted, mut metrics)?
+}
+
+priv fn Plan.answer(move p: Plan, rows: [Vec<Value>], visits: [u64], wanted: u64, mut metrics: Metrics) -> Relation fails { Error } {
+    metrics.available = rows.len()
+    Relation { rows: p.run(rows, visits, wanted, mut metrics)?, fields: p.projection.fields, order: p.order }
 }

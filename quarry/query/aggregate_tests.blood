@@ -64,6 +64,30 @@ test "whole numbers in a price column are divided like the others" {
     assert answer_over("units\n5\n19", "select units / 2 as half from t")? == "half\n2\n9"
 }
 
+test "groups can be formed by an expression, an alias or a position" {
+    let s = "name,n\nAda,1\nada,2.50\nBo,4"
+    for key in ["lower(name)", "who", "1", "LOWER(name)"] {
+        assert answer_over(s, "select lower(name) as who, sum(n) as total from t group by $key order by who")? == "who,total\nada,3.50\nbo,4"
+    }
+    assert answer_over(s, "select n > 2 as big, count(*) as c, (n > 2) + 1 as next from t group by n > 2 having c > 1")? == "big,c,next\n1,2,2"
+    assert answer_over("n\n1.0\n1\n1.00", "select n, count(*) as c from t group by n")? == "n,c\n1.0,3"
+}
+
+test "a group key says what it cannot be" {
+    for bad in [
+        ("select sum(n) from t group by 1", "GROUP BY cannot contain an aggregate"),
+        ("select sum(n) as x from t group by x", "GROUP BY cannot contain an aggregate"),
+        ("select n from t group by 2", "GROUP BY 2 is not one of the selected expressions"),
+        ("select * from t group by 1", "GROUP BY 1 is not one of the selected expressions"),
+        ("select n+2 from t group by n+1", "n is neither grouped nor aggregated"),
+        ("select n/2.0 from t group by n/2", "n is neither grouped nor aggregated"),
+        ("select n+1 from t group by n+1 order by n", "n is neither grouped nor aggregated"),
+        ("select min(n), sum(min(n)) from t", "an aggregate cannot contain an aggregate"),
+    ] {
+        assert refusal_over("n", bad.0) == bad.1
+    }
+}
+
 test "case works inside an aggregate" {
     assert answer_over("n\n2\n0\n4", "select count(case when n>0 then n end) as positive from t")? == "positive\n2"
 }

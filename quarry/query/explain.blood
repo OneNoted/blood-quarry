@@ -3,8 +3,9 @@ namespace quarry
 fn Reader.explain(r: Reader, query: Compound, analyze: bool) -> ResultSet fails { Error } {
     if query.rest.len() > 0 { fail .Invalid("EXPLAIN takes a single SELECT") }
     let select = query.first
-    let table = r.table(select.from.table)?
-    let fields = table.fields(select.from.label)
+    let .Some(from) = select.from else { fail .Invalid("EXPLAIN needs a SELECT that reads a table") }
+    let table = r.table(from.table)?
+    let fields = table.fields(from.label)
     let joins: Vec<(str, str)> = []
     for join in select.joins {
         let right = r.table(join.from.table)?
@@ -12,19 +13,18 @@ fn Reader.explain(r: Reader, query: Compound, analyze: bool) -> ResultSet fails 
         joins.push(plan.describe(right, join.from.label))
         fields = plan.fields
     }
-    let plan = Plan.bind(select, fields, r.parameters)?
-    let order = bind_output_order(query.order, plan.projection.fields)?
+    let plan = Plan.bind(select, query.order, fields, r.parameters)?
     let access: Access = if joins.is_empty() { Access.plan(plan.filter, table) } else { .Scan }
 
     let out = ResultSet { columns: ["operator", "detail"], rows: [] }
-    let source = access.describe(table, select.from.label)
+    let source = access.describe(table, from.label)
     out.step(source.0, source.1)
     for join in joins { out.step(join.0, join.1) }
     if plan.filter is .Some(_) { out.step("filter", "where") }
     plan.stage.describe(mut out)
-    out.step("project", "${plan.projection.values.len()} columns")
+    out.step("project", "${plan.projection.fields.len()} columns")
     if plan.distinct { out.step("distinct", "hash") }
-    if order.len() > 0 { out.step("sort", "${order.len()} keys") }
+    if plan.order.len() > 0 { out.step("sort", "${plan.order.len()} keys") }
     if query.limit is .Some(limit) { out.count("limit", limit) }
     if analyze {
         let metrics = Metrics {}

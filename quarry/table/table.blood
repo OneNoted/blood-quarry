@@ -109,7 +109,7 @@ fn Table.reindex(mut t: Table) fails { Error } {
 }
 
 priv fn Table.rules(t: Table) -> Vec<(u64, Scalar)> fails { Error } {
-    let scope = Scope { fields: t.fields(""), parameters: [] }
+    let scope = Scope { fields: t.fields(""), parameters: [], items: [] }
     let rules: Vec<(u64, Scalar)> = []
     for i in 0..t.columns.len() {
         if t.columns[i].check is .Some(check) { rules.push((i, scope.bind_row(check.rule, "a CHECK")?)) }

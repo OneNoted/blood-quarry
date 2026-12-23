@@ -20,8 +20,8 @@ fn Access.plan(condition: Option<Scalar>, table: Table) -> Access {
 priv fn leading_equality(filter: Scalar) -> Option<(u64, Value)> {
     match filter {
         .Binary { op: .And, left, .. } => leading_equality(left),
-        .Binary { op: .Equal, left: .Slot(column), right: .Literal(value) } => .Some((column, value.clone())),
-        .Binary { op: .Equal, left: .Literal(value), right: .Slot(column) } => .Some((column, value.clone())),
+        .Binary { op: .Equal, left: .Slot(column), right: .Literal(constant) } => .Some((column, constant.value.clone())),
+        .Binary { op: .Equal, left: .Literal(constant), right: .Slot(column) } => .Some((column, constant.value.clone())),
         _ => .None,
     }
 }
@@ -36,8 +36,8 @@ priv fn plan_members(column: u64, options: [Scalar], table: Table) -> Access {
     let .Some(index) = table.index_on(column) else { return .Scan }
     let values: Vec<Value> = []
     for option in options {
-        let .Literal(value) = option else { return .Scan }
-        if !(value is .Null) && !values.contains(value) { values.push(value.clone()) }
+        let .Literal(constant) = option else { return .Scan }
+        if !(constant.value is .Null) && !values.contains(constant.value) { values.push(constant.value.clone()) }
     }
     .Members { index, values }
 }
@@ -65,11 +65,11 @@ priv fn Span.narrow(mut s: Span, filter: Scalar) -> bool {
 
 priv fn interval(filter: Scalar) -> Option<(u64, Bounds)> {
     match filter {
-        .Between { value: .Slot(column), low: .Literal(low), high: .Literal(high) } if !(low is .Null || high is .Null) => {
-            .Some((column, Bounds { low: .Some(Bound { value: low.clone() }), high: .Some(Bound { value: high.clone() }) }))
+        .Between { value: .Slot(column), low: .Literal(low), high: .Literal(high) } if !(low.value is .Null || high.value is .Null) => {
+            .Some((column, Bounds { low: .Some(Bound { value: low.value.clone() }), high: .Some(Bound { value: high.value.clone() }) }))
         }
-        .Binary { op, left: .Slot(column), right: .Literal(value) } => one_sided(column, op, value),
-        .Binary { op, left: .Literal(value), right: .Slot(column) } => one_sided(column, op.mirrored(), value),
+        .Binary { op, left: .Slot(column), right: .Literal(constant) } => one_sided(column, op, constant.value),
+        .Binary { op, left: .Literal(constant), right: .Slot(column) } => one_sided(column, op.mirrored(), constant.value),
         _ => .None,
     }
 }

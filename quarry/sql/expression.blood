@@ -23,8 +23,10 @@ priv const OPERATORS: [(str, Binary, u64); 15] = [
     ("%", .Remainder, 7),
 ]
 
-fn Parser.expression(mut p: Parser) -> Expr fails { Error } {
-    let e = p.operators(1, 0)?
+fn Parser.expression(mut p: Parser) -> Expr fails { Error } { p.nested(0)? }
+
+fn Parser.nested(mut p: Parser, depth: u64) -> Expr fails { Error } {
+    let e = p.operators(1, depth)?
     if e.fits(MAX_DEPTH) { e } else { fail .Invalid("the expression is nested too deeply") }
 }
 
@@ -32,19 +34,26 @@ fn Expr.fits(e: Expr, room: u64) -> bool {
     if room == 0 { return false }
     let rest = room - 1
     match e {
-        .Literal(_) | .Parameter(_) | .Column(_) | .Rank { .. } => true,
+        .Literal(_) | .Parameter(_) | .Column(_) => true,
         .Unary { value, .. } => value.fits(rest),
         .Binary { left, right, .. } => left.fits(rest) && right.fits(rest),
         .Between { value, low, high } => value.fits(rest) && low.fits(rest) && high.fits(rest),
         .In { value, options } => value.fits(rest) && options.all { o => o.fits(rest) },
-        .Case { arms, otherwise } => arms.all({ arm => arm.0.fits(rest) && arm.1.fits(rest) }) && optional_fits(otherwise, rest),
+        .Case { subject, arms, otherwise } => {
+            optional_fits(subject, rest) && arms.all({ arm => arm.0.fits(rest) && arm.1.fits(rest) }) && optional_fits(otherwise, rest)
+        }
         .Aggregate { argument, filter, .. } => optional_fits(argument, rest) && optional_fits(filter, rest),
-        .Neighbor { value, fallback, .. } => value.fits(rest) && optional_fits(fallback, rest),
+        .Rank { over, .. } => over.fits(rest),
+        .Neighbor { value, fallback, over, .. } => value.fits(rest) && optional_fits(fallback, rest) && over.fits(rest),
     }
 }
 
 priv fn optional_fits(e: Option<Expr>, room: u64) -> bool {
     if e is .Some(some) { some.fits(room) } else { true }
+}
+
+priv fn Over.fits(o: Over, room: u64) -> bool {
+    o.partition.all({ e => e.fits(room) }) && o.order.all({ key => key.by.fits(room) })
 }
 
 fn Parser.operators(mut p: Parser, minimum: u64, depth: u64) -> Expr fails { Error } {
@@ -133,6 +142,7 @@ fn Parser.operand(mut p: Parser, depth: u64) -> Expr fails { Error } {
 }
 
 fn Parser.case(mut p: Parser, depth: u64) -> Expr fails { Error } {
+    let subject: Option<Expr> = if p.sees("when") { .None } else { .Some(p.operators(1, depth)?) }
     let arms: Vec<(Expr, Expr)> = []
     p.expect("when")?
     loop {
@@ -143,7 +153,7 @@ fn Parser.case(mut p: Parser, depth: u64) -> Expr fails { Error } {
     }
     let otherwise: Option<Expr> = if p.take("else") { .Some(p.operators(1, depth)?) } else { .None }
     p.expect("end")?
-    .Case { arms, otherwise }
+    .Case { subject, arms, otherwise }
 }
 
 priv const UNARY_CALLS: [(str, Unary); 5] = [
@@ -170,7 +180,7 @@ fn Parser.call(mut p: Parser, name: str, depth: u64) -> Expr fails { Error } {
     for kind in RANKINGS {
         if kind.name() == name {
             p.expect(")")?
-            return .Rank { kind, over: p.over()? }
+            return .Rank { kind, over: p.over(depth)? }
         }
     }
     match name {
@@ -228,20 +238,20 @@ fn Parser.neighbor(mut p: Parser, side: Side, depth: u64) -> Expr fails { Error 
         if p.take(",") { fallback = .Some(p.operators(1, depth)?) }
     }
     p.expect(")")?
-    .Neighbor { side, value, offset, fallback, over: p.over()? }
+    .Neighbor { side, value, offset, fallback, over: p.over(depth)? }
 }
 
-fn Parser.over(mut p: Parser) -> Over fails { Error } {
+fn Parser.over(mut p: Parser, depth: u64) -> Over fails { Error } {
     p.expect_all(["over", "("])?
-    let partition: Vec<Name> = []
+    let partition: Vec<Expr> = []
     if p.take("partition") {
         p.expect("by")?
-        partition = p.list { p => p.column_name()? }?
+        partition = p.list { p => p.operators(1, depth)? }?
     }
-    let order: Vec<OrderKey> = if p.take("order") { p.order_keys()? } else { [] }
+    let order = p.order_keys(depth)?
     p.expect(")")?
     for key in order {
-        if key.by is .Position(_) { fail .Invalid("a window is ordered by column names, not positions") }
+        if key.by is .Literal(.Integer(_)) { fail .Invalid("a window is ordered by expressions, not positions") }
     }
     Over { partition, order }
 }

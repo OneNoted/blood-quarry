@@ -1,5 +1,6 @@
 namespace quarry
 
+@derive(Eq)
 struct Aggregate {
     function: Function
     distinct: bool
@@ -9,36 +10,35 @@ struct Aggregate {
 
 struct Tally { count: u64, value: Value, seen: Set<Value> }
 
-struct Group { key: Vec<Value>, tallies: Vec<Tally> }
+struct Group { sample: Vec<Value>, tallies: Vec<Tally> }
 
 struct Groups { positions: Map<Vec<Value>, u64>, list: Vec<Group> }
 
-fn Groups.new(keys: [u64], aggregates: [Aggregate]) -> Groups {
+fn Groups.new(keys: [Scalar], aggregates: [Aggregate]) -> Groups {
     let groups = Groups { positions: Map.new(), list: [] }
-    if keys.len() == 0 { let _ = groups.position([], aggregates) }
+    if keys.len() == 0 { let _ = groups.position([], [], aggregates) }
     groups
 }
 
 fn Groups.len(g: Groups) -> u64 { g.list.len() }
 
-priv fn Groups.position(mut g: Groups, move key: Vec<Value>, aggregates: [Aggregate]) -> u64 {
+priv fn Groups.position(mut g: Groups, move key: Vec<Value>, sample: [Value], aggregates: [Aggregate]) -> u64 {
     if g.positions.get_cloned(key) is .Some(at) { return at }
     let at = g.list.len()
-    g.positions.insert(key.clone(), at)
-    g.list.push(Group { key, tallies: [Tally { count: 0, value: .Null, seen: Set.new() } for _ in aggregates] })
+    g.positions.insert(key, at)
+    g.list.push(Group { sample: sample.to_vec(), tallies: [Tally { count: 0, value: .Null, seen: Set.new() } for _ in aggregates] })
     at
 }
 
-fn Groups.add(mut g: Groups, row: [Value], keys: [u64], aggregates: [Aggregate]) fails { Error } {
-    let at = g.position([row[slot].clone() for slot in keys], aggregates)
+fn Groups.add(mut g: Groups, row: [Value], keys: [Scalar], aggregates: [Aggregate]) fails { Error } {
+    let at = g.position([key.evaluate(row)? for key in keys], row, aggregates)
     for i in 0..aggregates.len() { aggregates[i].add(mut g.list[at].tallies[i], row)? }
 }
 
-fn Groups.finish(g: Groups, keys: [u64], aggregates: [Aggregate], width: u64) -> Vec<Vec<Value>> fails { Error } {
+fn Groups.finish(g: Groups, aggregates: [Aggregate], width: u64) -> Vec<Vec<Value>> fails { Error } {
     let rows: Vec<Vec<Value>> = []
     for group in g.list {
-        let row: Vec<Value> = Vec.filled(width, .Null)
-        for i in 0..keys.len() { row[keys[i]] = group.key[i].clone() }
+        let row: Vec<Value> = if group.sample.is_empty() { Vec.filled(width, .Null) } else { group.sample.clone() }
         for i in 0..aggregates.len() { row.push(aggregates[i].result(group.tallies[i])?) }
         rows.push(row)
     }

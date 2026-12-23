@@ -63,10 +63,10 @@ enum SetOperator { Union, UnionAll, Intersect, Except }
 struct Select {
     distinct: bool
     items: Vec<Item>
-    from: From
+    from: Option<From>
     joins: Vec<Join>
     filter: Option<Expr>
-    groups: Vec<Name>
+    groups: Vec<Expr>
     having: Option<Expr>
 }
 
@@ -78,11 +78,9 @@ struct Join { from: From, outer: bool, left: Name, right: Name }
 
 struct Name { table: Option<str>, column: str }
 
-struct OrderKey { by: OrderBy, descending: bool, nulls_first: bool }
+struct OrderKey { by: Expr, descending: bool, nulls_first: bool }
 
-enum OrderBy { Position(u64), Name(Name) }
-
-struct Over { partition: Vec<Name>, order: Vec<OrderKey> }
+struct Over { partition: Vec<Expr>, order: Vec<OrderKey> }
 
 enum Expr {
     Literal(Value)
@@ -92,7 +90,7 @@ enum Expr {
     Binary { op: Binary, left: Expr, right: Expr }
     Between { value: Expr, low: Expr, high: Expr }
     In { value: Expr, options: Vec<Expr> }
-    Case { arms: Vec<(Expr, Expr)>, otherwise: Option<Expr> }
+    Case { subject: Option<Expr>, arms: Vec<(Expr, Expr)>, otherwise: Option<Expr> }
     Aggregate { function: Function, distinct: bool, argument: Option<Expr>, filter: Option<Expr> }
     Rank { kind: Ranking, over: Over }
     Neighbor { side: Side, value: Expr, offset: u64, fallback: Option<Expr>, over: Over }
@@ -205,6 +203,6 @@ fn Compound.collect_tables(c: Compound, made: [str], mut used: Vec<str>) {
 }
 
 fn Select.collect_tables(s: Select, made: [str], mut used: Vec<str>) {
-    note_table(s.from.table, made, mut used)
+    if s.from is .Some(from) { note_table(from.table, made, mut used) }
     for join in s.joins { note_table(join.from.table, made, mut used) }
 }

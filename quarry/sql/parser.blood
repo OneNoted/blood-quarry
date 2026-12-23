@@ -302,7 +302,7 @@ fn Parser.compound(mut p: Parser) -> Compound fails { Error } {
     let first = p.select()?
     let rest: Vec<Branch> = []
     while p.set_operator() is .Some(operator) { rest.push(Branch { operator, select: p.select()? }) }
-    let order: Vec<OrderKey> = if p.take("order") { p.order_keys()? } else { [] }
+    let order = p.order_keys(0)?
     let limit: Option<u64> = if p.take("limit") { .Some(p.natural()?) } else { .None }
     let offset: u64 = if limit is .Some(_) && p.take("offset") { p.natural()? } else { 0 }
     Compound { first, rest, order, limit, offset }
@@ -319,18 +319,24 @@ fn Parser.select(mut p: Parser) -> Select fails { Error } {
     p.expect("select")?
     let distinct = p.take("distinct")
     let items = p.list { p => p.item()? }?
-    p.expect("from")?
-    let from = p.from()?
+    let from: Option<From> = .None
     let joins: Vec<Join> = []
-    while p.join()? is .Some(join) { joins.push(join.clone()) }
+    if p.take("from") {
+        from = .Some(p.from()?)
+        while p.join()? is .Some(join) { joins.push(join.clone()) }
+    } else if !p.is_done() && !AFTER_ITEMS.any({ word => p.sees(word) }) {
+        fail p.expected("from")
+    }
     let filter = p.clause("where")?
-    let groups: Vec<Name> = []
+    let groups: Vec<Expr> = []
     if p.take("group") {
         p.expect("by")?
-        groups = p.list { p => p.column_name()? }?
+        groups = p.list { p => p.expression()? }?
     }
     Select { distinct, items, from, joins, filter, groups, having: p.clause("having")? }
 }
+
+priv const AFTER_ITEMS: [str; 10] = [";", ")", "where", "group", "having", "order", "limit", "union", "intersect", "except"]
 
 fn Parser.item(mut p: Parser) -> Item fails { Error } {
     if p.take("*") { return .All }
@@ -383,17 +389,14 @@ fn Parser.clause(mut p: Parser, word: str) -> Option<Expr> fails { Error } {
     if p.take(word) { .Some(p.expression()?) } else { .None }
 }
 
-fn Parser.order_keys(mut p: Parser) -> Vec<OrderKey> fails { Error } {
+fn Parser.order_keys(mut p: Parser, depth: u64) -> Vec<OrderKey> fails { Error } {
+    if !p.take("order") { return [] }
     p.expect("by")?
-    p.list { p => p.order_key()? }?
+    p.list { p => p.order_key(depth)? }?
 }
 
-fn Parser.order_key(mut p: Parser) -> OrderKey fails { Error } {
-    let by: OrderBy = if p.lexemes[p.next].token is .Whole(_) {
-        .Position(p.natural()?)
-    } else {
-        .Name(p.column_name()?)
-    }
+fn Parser.order_key(mut p: Parser, depth: u64) -> OrderKey fails { Error } {
+    let by = p.nested(depth)?
     let descending = p.take("desc")
     if !descending { let _ = p.take("asc") }
     let nulls_first = !descending

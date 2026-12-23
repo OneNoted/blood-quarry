@@ -1,18 +1,25 @@
 namespace quarry
 
+@derive(Eq)
 enum Scalar {
-    Literal(Value)
+    Literal(Constant)
     Slot(u64)
     Unary { op: Unary, value: Scalar }
     Binary { op: Binary, left: Scalar, right: Scalar }
     Between { value: Scalar, low: Scalar, high: Scalar }
     In { value: Scalar, options: Vec<Scalar> }
-    Case { arms: Vec<(Scalar, Scalar)>, otherwise: Option<Scalar> }
+    Case { subject: Option<Scalar>, arms: Vec<(Scalar, Scalar)>, otherwise: Option<Scalar> }
+}
+
+struct Constant { value: Value }
+
+impl std.Eq for Constant {
+    fn eq(a: Self, b: Self) -> bool { a.value.is_identical(b.value) }
 }
 
 fn Scalar.evaluate(e: Scalar, row: [Value]) -> Value fails { Error } {
     match e {
-        .Literal(value) => value.clone(),
+        .Literal(constant) => constant.value.clone(),
         .Slot(at) => row[at].clone(),
         .Unary { op, value } => op.apply(value.evaluate(row)?)?,
         .Binary { op: .And, left, right } => decide(left, right, row, false)?,
@@ -27,9 +34,12 @@ fn Scalar.evaluate(e: Scalar, row: [Value]) -> Value fails { Error } {
         }
         .Between { value, low, high } => between(value.evaluate(row)?, low, high, row)?,
         .In { value, options } => is_in(value.evaluate(row)?, options, row)?,
-        .Case { arms, otherwise } => {
+        .Case { subject, arms, otherwise } => {
+            let wanted: Option<Value> = if subject is .Some(subject) { .Some(subject.evaluate(row)?) } else { .None }
             for arm in arms {
-                if arm.0.holds(row)? { return arm.1.evaluate(row)? }
+                let found = arm.0.evaluate(row)?
+                let chosen = if wanted is .Some(value) { Binary.apply(.Equal, value, found)? } else { found }
+                if chosen.truth()? == .Some(true) { return arm.1.evaluate(row)? }
             }
             if otherwise is .Some(value) { value.evaluate(row)? } else { .Null }
         }

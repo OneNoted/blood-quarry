@@ -52,7 +52,7 @@ priv fn Database.insert(mut db: Database, table: str, columns: Option<Vec<str>>,
 
 priv fn constant_row(row: [Option<Expr>], targets: [u64], blank: [Value], parameters: [Value]) -> Vec<Value> fails { Error } {
     if row.len() != targets.len() { fail .Invalid("a row has ${row.len()} values for ${targets.len()} columns") }
-    let scope = Scope { fields: [], parameters }
+    let scope = Scope { fields: [], parameters, items: [] }
     let values: Vec<Value> = []
     for i in 0..row.len() {
         values.push(if row[i] is .Some(e) { scope.bind_row(e, "VALUES")?.evaluate([])? } else { blank[targets[i]].clone() })
@@ -63,11 +63,11 @@ priv fn constant_row(row: [Option<Expr>], targets: [u64], blank: [Value], parame
 priv fn Database.update(mut db: Database, table: str, changes: [Assignment], condition: Option<Expr>, parameters: [Value]) fails { Error } {
     let at = db.locate(table)?
     let fields = db.tables[at].fields(db.tables[at].name)
-    let scope = Scope { fields, parameters }
+    let scope = Scope { fields, parameters, items: [] }
     let names: Vec<str> = [c.column.clone() for c in changes]
     let targets = db.tables[at].targets(names)?
     let values: Vec<Scalar> = [scope.bind_row(c.value, "SET")? for c in changes]
-    let filter = scope.bind_filter(condition)?
+    let filter = scope.bind_optional_row(condition, "WHERE")?
     for row in mut db.tables[at].rows {
         if filter is .Some(kept) && !kept.holds(row)? { continue }
         let updated: Vec<Value> = [v.evaluate(row)? for v in values]
@@ -79,17 +79,13 @@ priv fn Database.update(mut db: Database, table: str, changes: [Assignment], con
 priv fn Database.delete(mut db: Database, table: str, condition: Option<Expr>, parameters: [Value]) fails { Error } {
     let at = db.locate(table)?
     let fields = db.tables[at].fields(db.tables[at].name)
-    let filter = Scope { fields, parameters }.bind_filter(condition)?
+    let filter = Scope { fields, parameters, items: [] }.bind_optional_row(condition, "WHERE")?
     let rows = std.mem.take(mut db.tables[at].rows)
     if filter is .Some(doomed) {
         rows.retain { row => !doomed.holds(row)? }
         db.tables[at].rows = rows
     }
     db.tables[at].reindex()?
-}
-
-priv fn Scope.bind_filter(s: Scope, filter: Option<Expr>) -> Option<Scalar> fails { Error } {
-    if filter is .Some(e) { .Some(s.bind_row(e, "WHERE")?) } else { .None }
 }
 
 fn Database.create_index(mut db: Database, name: str, table: str, column: str, method: Method) fails { Error } {
