@@ -16,6 +16,17 @@ test "operators take the longest match" {
     assert found[1].token == .Symbol("<=") && found[5].token == .Symbol("!=")
 }
 
+test "a number keeps its point and exponent" {
+    let found = lex("1 1.5 .5 5. 1e3 2.5E-7 1e t.a 3.x")?
+    let words: Vec<str> = []
+    for lexeme in found {
+        if lexeme.token is .Fraction(text) { words.push(text.clone()) }
+    }
+    let expected: Vec<str> = ["1.5", ".5", "5.", "1e3", "2.5E-7", "3."]
+    assert words == expected
+    assert found[0].token == .Whole("1") && found[6].token == .Whole("1") && found[7].token == .Word("e")
+}
+
 test "syntax errors say what was expected and where" {
     for bad in [
         ("!", "expected SQL at byte 0"),

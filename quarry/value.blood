@@ -1,21 +1,23 @@
 namespace quarry
 
-@derive(Eq, Ord, Hash, Show)
+@derive(Show)
 pub enum Value {
     Null
     Integer(i64)
+    Decimal(decimal.Decimal)
     Text(str)
 }
 
 @derive(Copy, Eq, Show)
-pub enum Type { Any, Integer, Text }
+pub enum Type { Any, Integer, Decimal, Text }
 
-priv const TYPES: [Type; 3] = [.Any, .Integer, .Text]
+priv const TYPES: [Type; 4] = [.Any, .Integer, .Decimal, .Text]
 
 pub fn Type.name(t: Type) -> str {
     match t {
         .Any => "any",
         .Integer => "integer",
+        .Decimal => "decimal",
         .Text => "text",
     }
 }
@@ -28,42 +30,100 @@ fn Type.from_name(name: str) -> Type fails { Error } {
 }
 
 fn Type.accepts(t: Type, value: Value) -> bool {
-    t is .Any || value is .Null || t == value.kind()
+    t is .Any || value is .Null || t == value.kind() || (t is .Decimal && value is .Integer(_))
 }
 
 pub fn Value.kind(v: Value) -> Type {
     match v {
         .Null => .Any,
         .Integer(_) => .Integer,
+        .Decimal(_) => .Decimal,
         .Text(_) => .Text,
     }
 }
 
+impl std.Ord for Value {
+    fn cmp(a: Self, b: Self) -> Ordering {
+        if a is .Text(x) && b is .Text(y) { return x.cmp(y) }
+        if a is .Integer(x) && b is .Integer(y) { return x.cmp(y) }
+        if a.number() is .Some(x) && b.number() is .Some(y) { return x.cmp(y) }
+        a.rank().cmp(b.rank())
+    }
+
+    fn unordered(_v: Self) -> bool { false }
+}
+
+impl std.Eq for Value {
+    fn eq(a: Self, b: Self) -> bool { a.cmp(b) is .Equal }
+}
+
+impl std.Hash for Value {
+    fn hash(v: Self) -> u64 {
+        match v {
+            .Null => 0,
+            .Integer(n) => std.Hash.hash(n),
+            .Decimal(d) => if whole_part(d) is .Some(n) { std.Hash.hash(n) } else { std.Hash.hash(d) }
+            .Text(text) => std.Hash.hash(text),
+        }
+    }
+}
+
+priv fn Value.rank(v: Value) -> u8 {
+    match v {
+        .Null => 0,
+        .Integer(_) | .Decimal(_) => 1,
+        .Text(_) => 2,
+    }
+}
+
+priv fn whole_part(d: decimal.Decimal) -> Option<i64> { if d.is_integer() { try d.to_i64_trunc() } else { .None } }
+
 pub fn Value.from_cell(text: str) -> Value {
+    let value = Value.from_whole_cell(text)
+    if !(value is .Text(_)) { return value }
+    let read: Option<decimal.Decimal> = try decimal.Decimal.parse_exact(text)
+    if read is .Some(d) && with_point(d.abs()) == (text.strip_prefix("-") ?? text) { .Decimal(d) } else { value }
+}
+
+fn Value.from_whole_cell(text: str) -> Value {
     if text.is_empty() { return .Null }
     let n = std.num.parse_i64(text) ?? return .Text(text.clone())
     if "$n" == text { .Integer(n) } else { .Text(text.clone()) }
+}
+
+pub fn Value.from_quoted_cell(text: str) -> Value {
+    if text.len() < 2 || !text.starts_with("\"") || !text.ends_with("\"") { return Value.from_cell(text) }
+    .Text(text[1..text.len() - 1].clone().replace("\"\"", "\""))
 }
 
 pub fn Value.from_bool(yes: bool) -> Value { .Integer(if yes { 1 } else { 0 }) }
 
 fn Value.count(n: u64) -> Value { .Integer(n.to_i64()) }
 
-pub fn Value.push_cell(v: Value, mut out: std.bytes.Bytes) {
+fn with_point(d: decimal.Decimal) -> str { if d.scale() == 0 { "${d.to_str()}." } else { d.to_str() } }
+
+pub fn Value.text(v: Value) -> str {
     match v {
-        .Null => {}
-        .Integer(n) => out.push_i64(n),
-        .Text(text) => {
-            let plain = Value.from_cell(text) is .Text(_) && !csv.needs_quotes(text, csv.Options.rfc4180())
-            if plain { out.push_str(text) } else { push_quoted(mut out, text, "\"") }
-        }
+        .Null => "",
+        .Integer(n) => "$n",
+        .Decimal(d) => d.to_str(),
+        .Text(text) => text.clone(),
     }
+}
+
+pub fn Value.push_cell(v: Value, mut out: std.bytes.Bytes) {
+    if v is .Text(text) { push_text(mut out, text, Value.from_cell(text) is .Text(_)) } else { out.push_str(v.text()) }
+}
+
+fn push_text(mut out: std.bytes.Bytes, text: str, plain: bool) {
+    if plain && !csv.needs_quotes(text, csv.Options.rfc4180()) { out.push_str(text) } else { push_quoted(mut out, text, "\"") }
 }
 
 fn Value.push_sql(v: Value, mut out: std.bytes.Bytes) {
     match v {
         .Null => out.push_str("NULL"),
         .Integer(n) => out.push_i64(n),
+        .Decimal(d) => out.push_str(with_point(d)),
         .Text(text) => push_quoted(mut out, text, "'"),
     }
 }
@@ -74,29 +134,23 @@ priv fn push_quoted(mut out: std.bytes.Bytes, text: str, mark: str) {
     out.push_str(mark)
 }
 
-fn Value.integer(v: Value) -> i64 fails { Error } {
-    if v is .Integer(n) { n } else { fail .Mismatch { needed: .Integer, found: v.clone() } }
+fn Value.number(v: Value) -> Option<decimal.Decimal> {
+    match v {
+        .Integer(n) => .Some(decimal.Decimal.from_i64(n)),
+        .Decimal(d) => .Some(d),
+        .Null | .Text(_) => .None,
+    }
 }
 
-fn Value.text(v: Value) -> str fails { Error } {
-    if v is .Text(text) { text.clone() } else { fail .Mismatch { needed: .Text, found: v.clone() } }
-}
+fn Value.decimal(v: Value) -> decimal.Decimal fails { Error } { v.number() ?? fail .NotNumber(v.clone()) }
 
 fn Value.truth(v: Value) -> Option<bool> fails { Error } {
-    match v {
-        .Null => .None,
-        .Integer(n) => .Some(n != 0),
-        .Text(_) => fail .Mismatch { needed: .Integer, found: v.clone() },
-    }
+    if v is .Null { .None } else { .Some(!v.decimal()?.is_zero()) }
 }
 
 impl std.Json for Value {
     fn to_json(v: Value, mut out: [u8], mut at: u64) {
-        match v {
-            .Null => std.json.put(mut out, mut at, "null"),
-            .Integer(n) => std.Json.to_json(n, mut out, mut at),
-            .Text(text) => std.json.put_str(mut out, mut at, text),
-        }
+        if v is .Text(text) { std.json.put_str(mut out, mut at, text) } else { std.json.put(mut out, mut at, v.json_word()) }
     }
 
     fn from_json(bytes: [u8], mut at: u64) -> Value fails { std.json.Bad } { Value.from_json_at(bytes, mut at, 0)? }
@@ -104,14 +158,12 @@ impl std.Json for Value {
     fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Value fails { std.json.Bad } {
         let start = std.json.skip_ws(bytes, at)
         if start < bytes.len() && bytes[start] == '"' { return .Text(std.json.get_str(bytes, mut at)?) }
-        let number: Option<i64> = std.Json.from_json_at(bytes, mut at, depth)?
-        if number is .Some(n) { .Integer(n) } else { .Null }
+        let number: Option<decimal.Decimal> = std.Json.from_json_at(bytes, mut at, depth)?
+        let .Some(d) = number else { return .Null }
+        if d.scale() == 0 && whole_part(d) is .Some(n) { .Integer(n) } else { .Decimal(d) }
     }
 
     fn absent() -> Value fails { std.json.Bad } { .Null }
 }
 
-pub fn Value.from_quoted_cell(text: str) -> Value {
-    if text.len() < 2 || !text.starts_with("\"") || !text.ends_with("\"") { return Value.from_cell(text) }
-    .Text(text[1..text.len() - 1].clone().replace("\"\"", "\""))
-}
+fn Value.json_word(v: Value) -> str { if v is .Null { "null" } else { v.text() } }

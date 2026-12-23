@@ -65,7 +65,7 @@ priv enum Command {
         @cli.Command(help: "List the pages and their checksums")
         pages: bool
     }
-    @cli.Command(help: "Count integers, texts and nulls in each column of a CSV file")
+    @cli.Command(help: "Count integers, decimals, texts and nulls in each column of a CSV file")
     Profile {
         @cli.Command(positional: true, value_name: "CSV", help: "File to read, or - for standard input")
         file: str

@@ -86,13 +86,15 @@ pub fn profile_csv(name: str, text: str) -> ResultSet fails { Error } {
     let rows: Vec<Vec<Value>> = []
     for i in 0..table.columns.len() {
         let integers = table.rows.count { row => row[i] is .Integer(_) }
+        let decimals = table.rows.count { row => row[i] is .Decimal(_) }
         let texts = table.rows.count { row => row[i] is .Text(_) }
         rows.push([
             .Text(table.columns[i].name.clone()),
             Value.count(integers),
+            Value.count(decimals),
             Value.count(texts),
-            Value.count(table.rows.len() - integers - texts),
+            Value.count(table.rows.len() - integers - decimals - texts),
         ])
     }
-    ResultSet { columns: ["column", "integers", "text", "nulls"], rows }
+    ResultSet { columns: ["column", "integers", "decimals", "text", "nulls"], rows }
 }

@@ -39,6 +39,14 @@ test "a refused update leaves the table alone" {
     }
 }
 
+test "a decimal column takes both kinds of numbers and nothing else" {
+    let sql = "create table t(price decimal, n integer); insert into t values(5, 1), (2.50, 2);"
+    assert answer("$sql select price / 2 as half from t; describe t")? == "half\n2.5\n1.25\ncolumn,type,required,unique,primary\nprice,decimal,false,false,false\nn,integer,false,false,false"
+    assert refusal("$sql insert into t values('5', 1)") == "t.price holds decimal, not text"
+    assert refusal("$sql insert into t values(5, 1.0)") == "t.n holds integer, not decimal"
+    assert answer("$sql update t set price = price * 1.1 where price > 3; select * from t")? == "price,n\n5.5,1\n2.50,2"
+}
+
 test "a table made from a query is independent of its source" {
     let sql = "$PAIRS create table report as select b,count(*) as n from t group by b; delete from t;"
     assert answer("$sql select report.n,b from report order by b")? == "n,b\n1,\n1,1\n1,2"

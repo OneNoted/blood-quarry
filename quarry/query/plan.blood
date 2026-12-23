@@ -138,7 +138,7 @@ fn Plan.run(p: Plan, rows: [Vec<Value>], visits: [u64], wanted: u64, mut metrics
                 if p.keeps(rows[at], mut metrics)? { groups.add(rows[at], keys, aggregates)? }
             }
             metrics.groups = groups.len()
-            for group in groups.finish(keys, p.width) {
+            for group in groups.finish(keys, aggregates, p.width)? {
                 if out.is_full() { break }
                 if having is .Some(having) && !having.holds(group)? { continue }
                 p.emit(group, mut out, mut metrics)?

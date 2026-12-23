@@ -51,19 +51,22 @@ fn Parser.name(mut p: Parser) -> str fails { Error } {
 }
 
 fn Parser.natural(mut p: Parser) -> u64 fails { Error } {
-    if !(p.lexemes[p.next].token is .Number(_)) { fail p.expected("a whole number") }
-    let text = if p.lexemes[p.next].token is .Number(digits) { digits.clone() } else { "" }
+    let text = if p.lexemes[p.next].token is .Whole(digits) { digits.clone() } else { "" }
+    if text.is_empty() { fail p.expected("a whole number") }
     let n = std.num.parse_u64(text) ?? fail p.expected("a smaller number")
     p.next += 1
     n
 }
 
-fn Parser.integer(mut p: Parser, negative: bool) -> i64 fails { Error } {
-    let text = if p.lexemes[p.next].token is .Number(digits) { digits.clone() } else { "" }
-    if text.is_empty() { fail p.expected("an integer") }
-    let n = std.num.parse_i64(if negative { "-$text" } else { text }) ?? fail p.expected("a smaller integer")
+fn Parser.number(mut p: Parser, negative: bool) -> Option<Value> fails { Error } {
+    let sign = if negative { "-" } else { "" }
+    let value: Value = match p.lexemes[p.next].token {
+        .Whole(digits) => .Integer(std.num.parse_i64("$sign$digits") ?? fail p.expected("a smaller integer")),
+        .Fraction(digits) => .Decimal(decimal.Decimal.parse_exact("$sign$digits") ?? fail p.expected("a number of at most 28 digits")),
+        _ => return .None,
+    }
     p.next += 1
-    n
+    .Some(value)
 }
 
 fn Parser.list<T>(mut p: Parser, item: (mut Parser) -> T fails E) -> Vec<T> fails E {
@@ -202,7 +205,7 @@ fn Parser.constant(mut p: Parser) -> Value fails { Error } {
         return value
     }
     let negative = p.take("-")
-    .Integer(p.integer(negative)?)
+    p.number(negative)? ?? fail p.expected("a number, a text or NULL")
 }
 
 fn Parser.check(mut p: Parser) -> Check fails { Error } {
@@ -386,7 +389,7 @@ fn Parser.order_keys(mut p: Parser) -> Vec<OrderKey> fails { Error } {
 }
 
 fn Parser.order_key(mut p: Parser) -> OrderKey fails { Error } {
-    let by: OrderBy = if p.lexemes[p.next].token is .Number(_) {
+    let by: OrderBy = if p.lexemes[p.next].token is .Whole(_) {
         .Position(p.natural()?)
     } else {
         .Name(p.column_name()?)

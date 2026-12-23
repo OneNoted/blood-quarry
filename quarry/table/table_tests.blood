@@ -10,7 +10,8 @@ test "schemas are checked when they are declared" {
         ("create table t(x integer default '3')", "x holds integer, not text"),
         ("create table t(x text default 1)", "x holds text, not integer"),
         ("create table t(x any default 1 default 2)", "expected only one DEFAULT at byte 71"),
-        ("create table t(x integer default n)", "expected an integer at byte 65"),
+        ("create table t(x integer default n)", "expected a number, a text or NULL at byte 65"),
+        ("create table t(x integer default 0.5)", "x holds integer, not decimal"),
     ] {
         assert refusal(bad.0) == bad.1
     }
@@ -62,6 +63,12 @@ test "a check is understood before there are rows" {
     ] {
         assert refusal("create table t(a integer check(${bad.0}))") == bad.1
     }
+}
+
+test "a check and a default can hold decimals" {
+    let sql = "create table t(rate decimal default 0.5 check(rate between 0 and 1.0), n integer); insert into t(n) values(1);"
+    assert answer("$sql select * from t")? == "rate,n\n0.5,1"
+    assert refusal("$sql insert into t values(1.01, 2)") == "t.rate fails its CHECK"
 }
 
 test "references refuse orphans in both directions" {

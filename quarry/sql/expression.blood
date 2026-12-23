@@ -98,7 +98,7 @@ priv fn negate(move e: Expr, negated: bool) -> Expr {
 
 fn Parser.operand(mut p: Parser, depth: u64) -> Expr fails { Error } {
     if p.take("-") {
-        if p.lexemes[p.next].token is .Number(_) { return .Literal(.Integer(p.integer(true)?)) }
+        if p.number(true)? is .Some(value) { return .Literal(value.clone()) }
         return .Unary { op: .Negate, value: p.operators(TIGHTEST_RANK, depth + 1)? }
     }
     if p.take("not") { return .Unary { op: .Not, value: p.operators(NOT_RANK, depth + 1)? } }
@@ -109,8 +109,8 @@ fn Parser.operand(mut p: Parser, depth: u64) -> Expr fails { Error } {
     }
     if p.take("case") { return p.case(depth + 1)? }
     if p.take("null") { return .Literal(.Null) }
+    if p.number(false)? is .Some(value) { return .Literal(value.clone()) }
     match p.lexemes[p.next].token {
-        .Number(_) => return .Literal(.Integer(p.integer(false)?)),
         .Text(text) => {
             let value: Value = .Text(text.clone())
             p.next += 1
@@ -122,7 +122,7 @@ fn Parser.operand(mut p: Parser, depth: u64) -> Expr fails { Error } {
             return .Parameter(p.parameters - 1)
         }
         .Word("from") | .Symbol(_) | .End => fail p.expected("an expression"),
-        .Word(_) | .Name(_) => {}
+        _ => {}
     }
     if p.lexemes[p.next].token is .Word(_) && p.lexemes[p.next + 1].token == .Symbol("(") {
         let function = p.name()?
@@ -150,7 +150,9 @@ priv const UNARY_CALLS: [(str, Unary); 5] = [
     ("abs", .Abs), ("lower", .Lower), ("upper", .Upper), ("trim", .Trim), ("length", .Length),
 ]
 
-priv const AGGREGATES: [(str, Function); 4] = [("count", .Count), ("sum", .Sum), ("min", .Min), ("max", .Max)]
+priv const AGGREGATES: [(str, Function); 5] = [
+    ("count", .Count), ("sum", .Sum), ("avg", .Average), ("min", .Min), ("max", .Max),
+]
 
 priv const RANKINGS: [Ranking; 3] = [.RowNumber, .Rank, .DenseRank]
 
@@ -174,6 +176,12 @@ fn Parser.call(mut p: Parser, name: str, depth: u64) -> Expr fails { Error } {
     match name {
         "lag" => p.neighbor(.Lag, depth)?,
         "lead" => p.neighbor(.Lead, depth)?,
+        "round" => {
+            let value = p.operators(1, depth)?
+            let places: Expr = if p.take(",") { p.operators(1, depth)? } else { .Literal(.Integer(0)) }
+            p.expect(")")?
+            .Binary { op: .Round, left: value, right: places }
+        }
         "nullif" => {
             let left = p.operators(1, depth)?
             p.expect(",")?

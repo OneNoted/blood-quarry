@@ -51,6 +51,19 @@ test "distinct aggregates keep groups and expressions separate" {
     assert answer_over("n\n1\n\"1\"\n1", "select count(distinct n) as c from t")? == "c\n2"
 }
 
+test "prices add up" {
+    let s = "region,price,units\nWest,0.10,1\nEast,19.90,2\nWest,0.2,3\nEast,5,1\nWest,,4"
+    assert answer_over(s, "select sum(price) as total, avg(price), min(price), max(price) from t")? == "total,expr2,expr3,expr4\n25.20,6.30,0.10,19.90"
+    let sql = "select region, sum(price * units) as total from t group by region order by total desc"
+    assert answer_over(s, sql)? == "region,total\nEast,44.80\nWest,0.70"
+    assert answer_over("n\n1\n2\n2\n\n", "select avg(n), avg(distinct n), avg(n) filter(where n>5) from t")? == "expr1,expr2,expr3\n1.666666666666667,1.5,"
+}
+
+test "whole numbers in a price column are divided like the others" {
+    assert answer_over("price\n5\n19.99", "select price / 2 as half from t")? == "half\n2.5\n9.995"
+    assert answer_over("units\n5\n19", "select units / 2 as half from t")? == "half\n2\n9"
+}
+
 test "case works inside an aggregate" {
     assert answer_over("n\n2\n0\n4", "select count(case when n>0 then n end) as positive from t")? == "positive\n2"
 }

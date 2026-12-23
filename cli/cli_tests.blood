@@ -27,6 +27,17 @@ test "a file is a table named after it" {
     }
 }
 
+test "prices add up" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("sales.csv", "product,price,units\nTea,0.10,1\nCoffee,19.90,2\nTea,0.20,3\n")?
+        let sql = "select product, sum(price * units) as total from sales group by product order by total desc"
+        assert quarry([sql.clone(), "sales.csv"])?.out == "product,total\nCoffee,39.80\nTea,0.70\n"
+        assert quarry(["-f", "table", sql.clone(), "sales.csv"])?.out == "product  total\n───────  ─────\nCoffee   39.80\nTea       0.70\n"
+        assert quarry(["-f", "jsonl", sql, "sales.csv"])?.out == "{\"product\":\"Coffee\",\"total\":39.80}\n{\"product\":\"Tea\",\"total\":0.70}\n"
+        assert quarry(["-p", "0.15", "select product from sales where price > ?", "sales.csv"])?.out == "product\nCoffee\nTea\n"
+    }
+}
+
 test "names that fit no file take the rest in order" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         write_samples()?
@@ -157,7 +168,7 @@ test "an upgrade keeps the old file" {
 test "a CSV file can be profiled and normalized" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         write_samples()?
-        assert quarry(["profile", "orders.csv"])?.out == "column,integers,text,nulls\nid,4,0,0\nregion,0,4,0\nunits,3,0,1\n"
+        assert quarry(["profile", "orders.csv"])?.out == "column,integers,decimals,text,nulls\nid,4,0,0,0\nregion,0,0,4,0\nunits,3,0,0,1\n"
         std.sys.Stdio.Capture.feed_text("a,\"b\"\r\n1,2")
         assert quarry(["normalize", "-"])?.out == "a,\"b\"\n1,2\n"
     }

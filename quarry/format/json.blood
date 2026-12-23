@@ -36,11 +36,7 @@ priv fn push_object(mut out: std.bytes.Bytes, keys: [str], row: [Value]) {
         if i > 0 { out.push_byte(',') }
         out.push_str(keys[i])
         out.push_byte(':')
-        match row[i] {
-            .Null => out.push_str("null"),
-            .Integer(n) => out.push_i64(n),
-            .Text(text) => std.json.push_str(mut out, text),
-        }
+        if row[i] is .Text(text) { std.json.push_str(mut out, text) } else { out.push_str(row[i].json_word()) }
     }
     out.push_byte('}')
 }

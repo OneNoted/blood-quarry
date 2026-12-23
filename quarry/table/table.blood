@@ -71,9 +71,30 @@ fn Table.check_definition(t: Table) fails { Error } {
 }
 
 fn Table.check_and_index(mut t: Table, from: u64) fails { Error } {
+    t.widen(from)
     let rules = t.rules()?
     for i in from..t.rows.len() { t.check_row(t.rows[i], rules)? }
     t.reindex()?
+}
+
+priv fn Table.widen(mut t: Table, from: u64) {
+    for i in 0..t.columns.len() {
+        if !t.rows[from..].any({ row => row[i] is .Integer(_) | .Decimal(_) }) { continue }
+        let settled = t.columns[i].kind is .Decimal || first_number(t.rows[..from], i) is .Decimal
+        if !settled && !t.rows[from..].any({ row => row[i] is .Decimal(_) }) { continue }
+        let start = if settled { from } else { 0 }
+        for at in start..t.rows.len() {
+            if t.rows[at][i] is .Integer(n) { t.rows[at][i] = .Decimal(decimal.Decimal.from_i64(n)) }
+        }
+    }
+}
+
+priv fn first_number(rows: [Vec<Value>], column: u64) -> Type {
+    for row in rows {
+        let kind = row[column].kind()
+        if kind is .Integer | .Decimal { return kind }
+    }
+    .Any
 }
 
 fn Table.reindex(mut t: Table) fails { Error } {

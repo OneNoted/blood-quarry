@@ -7,7 +7,7 @@ struct Aggregate {
     filter: Option<Scalar>
 }
 
-struct Tally { value: Value, seen: Set<Value> }
+struct Tally { count: u64, value: Value, seen: Set<Value> }
 
 struct Group { key: Vec<Value>, tallies: Vec<Tally> }
 
@@ -25,7 +25,7 @@ priv fn Groups.position(mut g: Groups, move key: Vec<Value>, aggregates: [Aggreg
     if g.positions.get_cloned(key) is .Some(at) { return at }
     let at = g.list.len()
     g.positions.insert(key.clone(), at)
-    g.list.push(Group { key, tallies: [a.start() for a in aggregates] })
+    g.list.push(Group { key, tallies: [Tally { count: 0, value: .Null, seen: Set.new() } for _ in aggregates] })
     at
 }
 
@@ -34,19 +34,15 @@ fn Groups.add(mut g: Groups, row: [Value], keys: [u64], aggregates: [Aggregate])
     for i in 0..aggregates.len() { aggregates[i].add(mut g.list[at].tallies[i], row)? }
 }
 
-fn Groups.finish(g: Groups, keys: [u64], width: u64) -> Vec<Vec<Value>> {
+fn Groups.finish(g: Groups, keys: [u64], aggregates: [Aggregate], width: u64) -> Vec<Vec<Value>> fails { Error } {
     let rows: Vec<Vec<Value>> = []
     for group in g.list {
         let row: Vec<Value> = Vec.filled(width, .Null)
         for i in 0..keys.len() { row[keys[i]] = group.key[i].clone() }
-        for tally in group.tallies { row.push(tally.value.clone()) }
+        for i in 0..aggregates.len() { row.push(aggregates[i].result(group.tallies[i])?) }
         rows.push(row)
     }
     rows
-}
-
-priv fn Aggregate.start(a: Aggregate) -> Tally {
-    Tally { value: if a.function is .Count { .Integer(0) } else { .Null }, seen: Set.new() }
 }
 
 priv fn Aggregate.add(a: Aggregate, mut tally: Tally, row: [Value]) fails { Error } {
@@ -54,11 +50,23 @@ priv fn Aggregate.add(a: Aggregate, mut tally: Tally, row: [Value]) fails { Erro
     let value: Value = if a.argument is .Some(argument) { argument.evaluate(row)? } else { .Integer(1) }
     if value is .Null { return }
     if a.distinct && !tally.seen.insert(value.clone()) { return }
-    let first = tally.value is .Null
+    let first = tally.count == 0
+    tally.count += 1
     match a.function {
-        .Count => tally.value = Binary.apply(.Add, tally.value, .Integer(1))?,
-        .Sum => tally.value = if first { .Integer(value.integer()?) } else { Binary.apply(.Add, tally.value, value)? },
+        .Count => {}
+        .Sum | .Average => {
+            let zero: Value = if a.function is .Average { .Decimal(decimal.Decimal.ZERO) } else { .Integer(0) }
+            tally.value = Binary.apply(.Add, if first { zero } else { tally.value.clone() }, value)?
+        }
         .Min => if first || value < tally.value { tally.value = value },
         .Max => if first || value > tally.value { tally.value = value },
+    }
+}
+
+priv fn Aggregate.result(a: Aggregate, tally: Tally) -> Value fails { Error } {
+    match a.function {
+        .Count => Value.count(tally.count),
+        .Average if tally.count > 0 => .Decimal(divide(tally.value.decimal()?, decimal.Decimal.from_u64(tally.count))?),
+        _ => tally.value.clone(),
     }
 }

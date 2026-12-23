@@ -6,8 +6,8 @@ pub enum Error {
     Missing { kind: Kind, name: str }
     Taken { kind: Kind, name: str }
     Ambiguous { column: str }
-    Mismatch { needed: Type, found: Value }
-    Overflow
+    NotNumber { found: Value }
+    Overflow { kind: Type }
     Parameters { needed: u64, given: u64 }
     Refused { column: str, reason: Refusal }
     Csv { table: str, error: csv.Error }
@@ -39,10 +39,9 @@ fn Kind.name(k: Kind) -> str {
 
 priv fn Value.describe(v: Value) -> str {
     match v {
-        .Null => "null",
-        .Integer(n) => "$n",
         .Text(text) if text.len() > 40 => "text '${text[..text.floor_char_boundary(40)]}...'",
         .Text(text) => "text '$text'",
+        _ => v.json_word(),
     }
 }
 
@@ -53,8 +52,8 @@ pub fn Error.message(e: Error) -> str {
         .Missing { kind, name } => "no such ${kind.name()}: $name",
         .Taken { kind, name } => "${kind.name()} already exists: $name",
         .Ambiguous(column) => "ambiguous column: $column",
-        .Mismatch { needed, found } => "expected ${needed.name()}, found ${found.describe()}",
-        .Overflow => "integer overflow",
+        .NotNumber(found) => "expected a number, found ${found.describe()}",
+        .Overflow(kind) => "${kind.name()} overflow",
         .Parameters { needed, given } => "the SQL has $needed places for a value and got $given",
         .Refused { column, reason } => match reason {
             .Null => "$column cannot be null",

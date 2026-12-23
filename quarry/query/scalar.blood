@@ -72,18 +72,19 @@ fn Unary.apply(op: Unary, value: Value) -> Value fails { Error } {
     if op is .IsNull { return Value.from_bool(value is .Null) }
     if value is .Null { return .Null }
     match op {
-        .Negate => .Integer(value.integer()?.checked_neg() ?? fail .Overflow),
-        .Abs => {
-            let n = value.integer()?
-            if n < 0 { .Integer(n.checked_neg() ?? fail .Overflow) } else { .Integer(n) }
-        }
+        .Negate => value.negated()?,
+        .Abs => if value.decimal()?.is_negative() { value.negated()? } else { value.clone() }
         .Not => Value.from_bool(value.truth()? == .Some(false)),
-        .Lower => .Text(std.text.ascii_lower_str(value.text()?)),
-        .Upper => .Text(std.text.ascii_upper_str(value.text()?)),
-        .Trim => .Text(value.text()?.trim()),
-        .Length => Value.count(char_count(value.text()?)),
+        .Lower => .Text(std.text.ascii_lower_str(value.text())),
+        .Upper => .Text(std.text.ascii_upper_str(value.text())),
+        .Trim => .Text(value.text().trim()),
+        .Length => Value.count(char_count(value.text())),
         .IsNull => .Null,
     }
+}
+
+priv fn Value.negated(v: Value) -> Value fails { Error } {
+    if v is .Integer(n) { .Integer(n.checked_neg() ?? fail .Overflow(.Integer)) } else { .Decimal(v.decimal()?.neg()) }
 }
 
 fn Binary.apply(op: Binary, left: Value, right: Value) -> Value fails { Error } {
@@ -97,14 +98,18 @@ fn Binary.apply(op: Binary, left: Value, right: Value) -> Value fails { Error } 
         .Greater => Value.from_bool(left > right),
         .GreaterEqual => Value.from_bool(left >= right),
         .Like => {
-            let text = std.text.ascii_lower_str(left.text()?)
-            Value.from_bool(like(text, std.text.ascii_lower_str(right.text()?)))
+            let text = std.text.ascii_lower_str(left.text())
+            Value.from_bool(like(text, std.text.ascii_lower_str(right.text())))
         }
-        _ => op.calculate(left.integer()?, right.integer()?)?,
+        .Round => round(left.decimal()?, right.decimal()?)?,
+        _ => {
+            if left is .Integer(a) && right is .Integer(b) { return op.calculate_whole(a, b)? }
+            op.calculate(left.decimal()?, right.decimal()?)?
+        }
     }
 }
 
-priv fn Binary.calculate(op: Binary, a: i64, b: i64) -> Value fails { Error } {
+priv fn Binary.calculate_whole(op: Binary, a: i64, b: i64) -> Value fails { Error } {
     if b == 0 && (op is .Divide || op is .Remainder) { return .Null }
     try {
         match op {
@@ -116,8 +121,36 @@ priv fn Binary.calculate(op: Binary, a: i64, b: i64) -> Value fails { Error } {
             _ => .Null,
         }
     } catch {
-        std.Overflow {} | std.DivByZero {} => fail .Overflow,
+        std.Overflow {} | std.DivByZero {} => fail .Overflow(.Integer),
     }
+}
+
+priv fn Binary.calculate(op: Binary, a: decimal.Decimal, b: decimal.Decimal) -> Value fails { Error } {
+    if b.is_zero() && (op is .Divide || op is .Remainder) { return .Null }
+    match op {
+        .Add => .Decimal(a.checked_add(b) ?? fail .Overflow(.Decimal)),
+        .Subtract => .Decimal(a.checked_sub(b) ?? fail .Overflow(.Decimal)),
+        .Multiply => .Decimal(a.checked_mul(b) ?? fail .Overflow(.Decimal)),
+        .Divide => .Decimal(divide(a, b)?),
+        .Remainder => .Decimal(a.checked_rem(b) ?? fail .Overflow(.Decimal)),
+        _ => .Null,
+    }
+}
+
+priv const ENDLESS_DIGITS: i64 = 16
+
+fn divide(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Error } {
+    let exact: Option<decimal.Decimal> = try a.div_exact(b)
+    if exact is .Some(quotient) { return quotient }
+    let quotient = a.checked_div(b) ?? fail .Overflow(.Decimal)
+    let digits_before_point = quotient.to_f64().abs().log10().floor().to_i64().saturating_add(1)
+    let places = std.num.clamp(ENDLESS_DIGITS.saturating_sub(digits_before_point), 0, decimal.Decimal.MAX_SCALE.to_i64())
+    (quotient.round_dp(places.to_u8()) ?? quotient).normalize()
+}
+
+priv fn round(d: decimal.Decimal, places: decimal.Decimal) -> Value fails { Error } {
+    let wanted = std.num.clamp(places.to_i64_trunc() ?? fail .Overflow(.Decimal), 0, decimal.Decimal.MAX_SCALE.to_i64())
+    .Decimal(d.rescale(wanted.to_u8(), .HalfAwayFromZero) ?? d)
 }
 
 priv fn char_count(text: str) -> u64 {

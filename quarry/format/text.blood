@@ -20,11 +20,7 @@ pub fn ResultSet.to_text(r: ResultSet) -> str {
 }
 
 priv fn Value.display(v: Value) -> str {
-    match v {
-        .Null => "null",
-        .Integer(n) => "$n",
-        .Text(text) => text.replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r"),
-    }
+    if v is .Text(text) { text.replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r") } else { v.json_word() }
 }
 
 priv fn push_line(mut out: str, cells: Vec<str>, columns: [TextColumn]) {

@@ -22,7 +22,7 @@ test "an index never hides an error a scan would raise" {
         "$PAIRS select a from t where a>=1 and 'bad' and a>3",
         "$ORDERED select * from t where b>9 and 'bad'",
     ] {
-        assert refusal(sql) == "expected integer, found text 'bad'"
+        assert refusal(sql) == "expected a number, found text 'bad'"
     }
 }
 
@@ -30,7 +30,17 @@ test "explain names the steps without running them" {
     let plan = answer("$PAIRS explain select a+'bad' from t where a=1")?
     assert plan == "operator,detail\nlookup,t primary a\nfilter,where\nproject,1 columns"
     assert refusal("$PAIRS explain select * from t order by missing") == "no such column: missing"
-    assert refusal("$PAIRS explain analyze select 'x'+a from t") == "expected integer, found text 'x'"
+    assert refusal("$PAIRS explain analyze select 'x'+a from t") == "expected a number, found text 'x'"
+}
+
+test "an index finds a number whatever way it is written" {
+    let sql = "create table t(id integer, n any); insert into t values(1,5),(2,2.50),(3,5.00),(4,'5'),(5,7);"
+    for index in ["create index i on t(n)", "create index i on t(n) using btree"] {
+        assert answer("$sql $index; select id from t where n = 5.0")? == "id\n1\n3"
+        assert answer("$sql $index; select id from t where n in (2.5, 5, 7)")? == "id\n1\n2\n3\n5"
+        assert answer("$sql $index; select id from t where n between 2.5 and 5")? == "id\n1\n2\n3"
+    }
+    assert refusal("$sql create table u(n any unique); insert into u values(1.0),(1)") == "u.n already has this value"
 }
 
 test "explain says whether a join builds its index" {

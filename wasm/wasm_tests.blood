@@ -7,6 +7,11 @@ test "a request with CSV text is answered as JSON" {
     assert reply == "{\"results\":[{\"columns\":[\"name\",\"n\"],\"rows\":[[null,9],[\"b\",5]]}],\"error\":null}"
 }
 
+test "decimals pass through unchanged" {
+    let reply = answer("{\"sql\":\"select sum(p) as s from t where p > ?\",\"tables\":[{\"name\":\"t\",\"csv\":\"p\\n0.10\\n0.2\\n0.05\"}],\"parameters\":[0.05]}")
+    assert reply == "{\"results\":[{\"columns\":[\"s\"],\"rows\":[[0.30]]}],\"error\":null}"
+}
+
 test "mistakes come back with their place" {
     assert answer("{\"sql\":\"select , from t\",\"tables\":[]}") == "{\"results\":[],\"error\":{\"message\":\"expected an expression\",\"at\":7}}"
     assert answer("{\"sql\":\"select 1 from t\",\"tables\":[]}") == "{\"results\":[],\"error\":{\"message\":\"no such table: t\",\"at\":null}}"

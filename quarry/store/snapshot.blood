@@ -1,17 +1,45 @@
 namespace quarry
 
-priv const SNAPSHOT_MARK: str = "quarry,1\n"
+@derive(Copy, Eq)
+enum Edition { Whole, Decimal }
 
-fn Database.to_snapshot(db: Database) -> str {
+priv const EDITIONS: [Edition; 2] = [.Whole, .Decimal]
+
+fn Edition.mark(e: Edition) -> str {
+    match e {
+        .Whole => "quarry,1\n",
+        .Decimal => "quarry,2\n",
+    }
+}
+
+fn Edition.read(e: Edition, text: str) -> Value {
+    match e {
+        .Whole => Value.from_whole_cell(text),
+        .Decimal => Value.from_cell(text),
+    }
+}
+
+fn Edition.push(e: Edition, mut out: std.bytes.Bytes, value: Value) {
+    match value {
+        .Null => {}
+        .Text(text) => push_text(mut out, text, e.read(text) is .Text(_)),
+        .Integer(_) | .Decimal(_) => value.push_sql(mut out),
+    }
+}
+
+fn Database.to_snapshot(db: Database, edition: Edition = .Decimal) -> str {
     let out = std.bytes.Bytes.new()
-    out.push_str(SNAPSHOT_MARK)
+    out.push_str(edition.mark())
     for table in db.tables {
         push_record(mut out, "table", [table.name.clone()])
         out.push_str(",${table.columns.len()},${table.rows.len()}\n")
-        for column in table.columns { column.push_snapshot(mut out) }
+        for column in table.columns { column.push_snapshot(mut out, edition) }
         for row in table.rows {
-            out.push_str("row,")
-            push_cells(mut out, row)
+            out.push_str("row")
+            for value in row {
+                out.push_byte(',')
+                edition.push(mut out, value)
+            }
             out.push_byte('\n')
         }
     }
@@ -35,12 +63,12 @@ priv fn push_record(mut out: std.bytes.Bytes, mark: str, names: Vec<str>) {
     }
 }
 
-priv fn Column.push_snapshot(c: Column, mut out: std.bytes.Bytes) {
+priv fn Column.push_snapshot(c: Column, mut out: std.bytes.Bytes, edition: Edition) {
     push_record(mut out, "column", [c.name.clone()])
     out.push_str(",${c.kind.name()},${c.required},${!(c.key is .None)},${c.key is .Primary}\n")
     if c.fallback is .Some(value) {
         out.push_str("default,")
-        value.push_cell(mut out)
+        edition.push(mut out, value)
         out.push_byte('\n')
     }
     if c.check is .Some(check) {
@@ -53,7 +81,7 @@ priv fn Column.push_snapshot(c: Column, mut out: std.bytes.Bytes) {
     }
 }
 
-struct Records { list: Vec<Vec<Cell>>, next: u64 = 0 }
+struct Records { list: Vec<Vec<Cell>>, edition: Edition, next: u64 = 0 }
 
 fn Records.sees(r: Records, mark: str) -> bool { r.next < r.list.len() && r.list[r.next][0].text == mark }
 
@@ -63,9 +91,14 @@ fn Records.take(mut r: Records, mark: str, width: u64) -> Vec<Cell> fails { Erro
     r.list[r.next - 1].clone()
 }
 
+priv fn Records.value(r: Records, cell: Cell) -> Value { if cell.quoted { .Text(cell.text.clone()) } else { r.edition.read(cell.text) } }
+
 fn Database.from_snapshot(text: str) -> Database fails { Error } {
-    if !text.starts_with(SNAPSHOT_MARK) { fail .Damaged("this is not a Quarry database") }
-    let records = Records { list: read_records(text) ?? fail .Damaged("the records cannot be read") }
+    let .Some(at) = EDITIONS.find_index({ e => text.starts_with(e.mark()) }) else {
+        fail .Damaged(if text.starts_with("quarry,") { "it was written by a newer Quarry" } else { "this is not a Quarry database" })
+    }
+    let edition = EDITIONS[at]
+    let records = Records { list: read_records(text) ?? fail .Damaged("the records cannot be read"), edition }
     let _ = records.take("quarry", 2)?
     let db = Database.new()
     while records.sees("table") { db.create(records.table()?)? }
@@ -75,7 +108,7 @@ fn Database.from_snapshot(text: str) -> Database fails { Error } {
         db.create_index(names[1].text, names[2].text, names[3].text, method)?
     }
     db.check_references()?
-    if db.to_snapshot() != text { fail .Damaged("the records are incomplete or out of order") }
+    if db.to_snapshot(edition) != text { fail .Damaged("the records are incomplete or out of order") }
     db
 }
 
@@ -88,7 +121,7 @@ priv fn Records.table(mut r: Records) -> Table fails { Error } {
     while table.columns.len() < width { table.columns.push(r.column()?) }
     while table.rows.len() < count {
         let cells = r.take("row", width + 1)?
-        table.rows.push([cells[i].value() for i in 1..=width])
+        table.rows.push([r.value(cells[i]) for i in 1..=width])
     }
     table
 }
@@ -102,7 +135,7 @@ priv fn Records.column(mut r: Records) -> Column fails { Error } {
         key: if cells[5].text == "true" { .Primary } else if cells[4].text == "true" { .Unique } else { .None }
     }
     if column.key is .Primary && !column.required { fail .Damaged("a primary key that allows null") }
-    if r.sees("default") { column.fallback = .Some(r.take("default", 2)?[1].value()) }
+    if r.sees("default") { column.fallback = .Some(r.value(r.take("default", 2)?[1])) }
     if r.sees("check") { column.check = .Some(Check.parse(r.take("check", 2)?[1].text)?) }
     if r.sees("reference") {
         let names = r.take("reference", 3)?

@@ -6,7 +6,7 @@ test "unknown is resolved by a decisive operand" {
 
 test "not binds after a comparison and before and" {
     assert answer_over("n\n2\n3\n4\n5", "select n from t where not n=3 and n<4 or n=5")? == "n\n2\n5"
-    assert refusal_over("n\nx", "select n from t where n") == "expected integer, found text 'x'"
+    assert refusal_over("n\nx", "select n from t where n") == "expected a number, found text 'x'"
     assert answer_over("n\nx", "select n from t where 1 or n")? == "n\nx"
 }
 
@@ -20,8 +20,8 @@ test "arithmetic refuses overflow and text" {
     for e in ["n+1", "-n-2", "n*-2", "abs(-n-1)"] {
         assert refusal_over(top, "select $e from t") == "integer overflow"
     }
-    assert refusal_over(top, "select '1'+n from t") == "expected integer, found text '1'"
-    assert refusal_over("n\n1.5", "select sum(n) from t") == "expected integer, found text '1.5'"
+    assert refusal_over(top, "select '1'+n from t") == "expected a number, found text '1'"
+    assert refusal_over("n\n1.5.0", "select sum(n) from t") == "expected a number, found text '1.5.0'"
     let bottom = "n\n-9223372036854775808"
     for e in ["-n", "abs(n)", "n/-1", "n-1"] {
         assert refusal_over(bottom, "select $e from t") == "integer overflow"
@@ -67,7 +67,8 @@ test "functions check their arguments" {
         ("coalesce(n)", "expected , at byte 17"),
         ("nullif(n,0,1)", "expected ) at byte 17"),
         ("coalesce(count(*),n)", "n is neither grouped nor aggregated"),
-        ("trim(1)", "expected text, found 1"),
+        ("round(n,1,2)", "expected ) at byte 16"),
+        ("round('x')", "expected a number, found text 'x'"),
         ("foo(n)", "no such function: foo"),
     ] {
         assert refusal_over("n\n1", "select ${bad.0} from t") == bad.1

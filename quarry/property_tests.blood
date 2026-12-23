@@ -7,13 +7,19 @@ impl std.Show for Case {
 }
 
 priv fn any_value(mut t: std.Tape) -> Value {
-    match t.pick(8) {
+    match t.pick(10) {
         0 => .Null,
         1 => .Text("5"),
         2 => .Text("x"),
         3 => .Text(t.utf8(6)),
+        4 | 5 => .Decimal(any_decimal(mut t)),
         _ => .Integer(t.int_span(-9, 9)),
     }
+}
+
+priv fn any_decimal(mut t: std.Tape) -> decimal.Decimal {
+    let digits = t.int_span(-900, 900)
+    decimal.Decimal.from_i64_scale(digits, t.uint_span(0, 3).to_u8()) ?? decimal.Decimal.ZERO
 }
 
 priv fn sql_of(value: Value) -> str {
@@ -79,6 +85,20 @@ test "a database survives its file, its dump and CSV" {
         let csv = answer_over("a", "${any_rows(mut t).replace("table t", "table u").replace("into t", "into u")}; select * from u") ?? "refused"
         let same = answer_over(csv, "select * from t") ?? "refused"
         ready && replays && reopened.to_bytes() == file && replayed.to_bytes() == file && same == csv
+    }
+}
+
+test "a sum of prices is exact in any order" {
+    verify.property(seed: 31, trials: 100) { mut t =>
+        let cents: Vec<i64> = [t.int_span(-99999, 99999) for _ in 0..t.uint_span(1, 40)]
+        let csv = "price"
+        let total: i64 = 0
+        for n in cents {
+            csv.push("\n${decimal.Decimal.from_i64_scale(n, 2)?.to_str()}")
+            total += n
+        }
+        let forward = answer_over(csv, "select sum(price), sum(price) * 100 = $total from t")?
+        forward == "expr1,expr2\n${decimal.Decimal.from_i64_scale(total, 2)?.to_str()},1"
     }
 }
 

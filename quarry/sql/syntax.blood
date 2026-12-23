@@ -117,12 +117,13 @@ enum Binary {
     Multiply
     Divide
     Remainder
+    Round
     Coalesce
     NullIf
 }
 
 @derive(Copy, Eq)
-enum Function { Count, Sum, Min, Max }
+enum Function { Count, Sum, Average, Min, Max }
 
 @derive(Copy, Eq)
 enum Ranking { RowNumber, Rank, DenseRank }

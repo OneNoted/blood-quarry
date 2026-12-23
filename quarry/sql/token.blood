@@ -5,7 +5,8 @@ enum Token {
     Word(str)
     Name(str)
     Text(str)
-    Number(str)
+    Whole(str)
+    Fraction(str)
     Symbol(str)
     Parameter
     End
@@ -37,9 +38,8 @@ priv fn lex(sql: str) -> Vec<Lexeme> fails { Error } {
             .Name(read_quoted(sql, mut at)?)
         } else if c == '\'' {
             .Text(read_quoted(sql, mut at)?)
-        } else if std.text.is_ascii_digit(c) {
-            at = sql.skip_bytes(at, { b => std.text.is_ascii_digit(b) })
-            .Number(sql[start..at].clone())
+        } else if skip_digits(sql, at) > at || (c == '.' && skip_digits(sql, at + 1) > at + 1) {
+            read_number(sql, mut at)
         } else if is_word_byte(c) {
             at = sql.skip_bytes(at, { b => is_word_byte(b) })
             .Word(std.text.ascii_lower_str(sql[start..at].clone()))
@@ -50,6 +50,21 @@ priv fn lex(sql: str) -> Vec<Lexeme> fails { Error } {
     }
     found.push(Lexeme { token: .End, at })
     found
+}
+
+priv fn skip_digits(sql: str, at: u64) -> u64 { sql.skip_bytes(at, { b => std.text.is_ascii_digit(b) }) }
+
+priv fn read_number(sql: str, mut at: u64) -> Token {
+    let start = at
+    at = skip_digits(sql, at)
+    let whole = at
+    if sql.matches_at(at, ".") { at = skip_digits(sql, at + 1) }
+    if sql.matches_at(at, "e") || sql.matches_at(at, "E") {
+        let digits = at + if sql.matches_at(at + 1, "+") || sql.matches_at(at + 1, "-") { 2 } else { 1 }
+        let end = skip_digits(sql, digits)
+        if end > digits { at = end }
+    }
+    if at == whole { .Whole(sql[start..at].clone()) } else { .Fraction(sql[start..at].clone()) }
 }
 
 priv fn read_symbol(sql: str, mut at: u64) -> Token fails { Error } {
@@ -78,7 +93,7 @@ priv fn read_quoted(sql: str, mut at: u64) -> str fails { Error } {
 
 fn Token.push_sql(t: Token, mut out: std.bytes.Bytes) {
     match t {
-        .Word(text) | .Number(text) | .Symbol(text) => out.push_str(text),
+        .Word(text) | .Whole(text) | .Fraction(text) | .Symbol(text) => out.push_str(text),
         .Name(text) => push_quoted(mut out, text, "\""),
         .Text(text) => push_quoted(mut out, text, "'"),
         .Parameter => out.push_str("?"),

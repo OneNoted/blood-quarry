@@ -1,12 +1,17 @@
 namespace quarry
 
-test "only canonical integers are numbers" {
+test "a number in a cell is one that prints the same" {
     assert Value.from_cell("-27") == .Integer(-27)
     assert Value.from_cell("0") == .Integer(0)
     assert Value.from_cell("9223372036854775807") == .Integer(std.i64.MAX)
     assert Value.from_cell("-9223372036854775808") == .Integer(std.i64.MIN)
     assert Value.from_cell("") == .Null
-    for text in ["00", "-0", "1.5", "+5", "9223372036854775808", " 3", "-", "1e3"] {
+    assert Value.from_cell("0.50") == .Decimal(decimal.Decimal.from_i64_scale(5, 1)?)
+    for text in ["1.5", "-0.25", "19.90", "100.00", "0.0", "9223372036854775808.5", "0.30000000000000004"] {
+        assert Value.from_cell(text) is .Decimal(_) && Value.from_cell(text).text() == text
+    }
+    assert Value.from_cell("-0.0").text() == "0.0" && Value.from_cell("7.").text() == "7"
+    for text in ["00", "-0", "01.5", "1.5.0", ".5", "1,5", "+1.5", "1.5 ", "1e-05", "$1.5", "2024-01-05", "0.12345678901234567890123456789", "+5", "9223372036854775808", " 3", "-", "1e3"] {
         assert Value.from_cell(text) == .Text(text.clone())
     }
     assert Value.from_quoted_cell("\"5\"") == .Text("5")
@@ -15,7 +20,7 @@ test "only canonical integers are numbers" {
 }
 
 test "a file comes back as it was read" {
-    let csv = "a,b,c,d\n,\"\",\"2\",2\n\"x,\"\"y\"\"\",\"å\nb\",two words,-1"
+    let csv = "a,b,c,d,e\n,\"\",\"2\",2,19.90\n\"x,\"\"y\"\"\",\"å\nb\",\"2.0\",-1,5\n0.10,1.x,x,-0.5,"
     assert answer_over(csv, "select * from t")? == csv
 }
 
@@ -45,7 +50,7 @@ test "a byte order mark is not part of the first name" {
 }
 
 test "a profile counts what each column holds" {
-    assert profile_csv("t", "name,n\na,2\nb,\nc,\"5\"")?.to_csv() == "column,integers,text,nulls\nname,0,3,0\nn,1,1,1\n"
+    assert profile_csv("t", "name,n\na,2\nb,\nc,\"5\"\nd,5.0")?.to_csv() == "column,integers,decimals,text,nulls\nname,0,0,4,0\nn,1,1,1,1\n"
 }
 
 test "an import creates a table and then appends by column name" {
@@ -83,7 +88,10 @@ test "a value survives JSON" {
     for value in [Value.Null, Value.Integer(-7), Value.Text("å\"\n"), Value.Text("7")] {
         assert std.json.decode<Value>(std.json.encode(value))? == value
     }
-    assert (try std.json.decode<Value>("1.5")).is_err()
+    for word in ["1.50", "-0.5", "1e-7", "12345678901234567890"] { assert std.json.decode<Value>(word)? is .Decimal(_) }
+    assert std.json.encode(std.json.decode<Value>("1.50")?) == "1.50"
+    assert std.json.decode<Value>("1e3")? == .Integer(1000)
+    for word in ["1.", "01", "true", "1e999", "[]"] { assert (try std.json.decode<Value>(word)).is_err() }
 }
 
 test "text lines columns up and puts integers on the right" {
