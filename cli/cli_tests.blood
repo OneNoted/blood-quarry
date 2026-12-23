@@ -210,12 +210,24 @@ layer NoRename: std.sys.Fs needs { std.sys.Fs } {
     ..
 }
 
+layer FullDisk: std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Fs.write_all(fd, bytes[..bytes.len() / 2])?
+        fail std.sys.io_of(std.os.ENOSPC, "x.qdb")
+    }
+    ..
+}
+
 test "a write that cannot finish leaves the old file and no leftovers" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         assert quarry(["db", "x.qdb", "create table t(n integer)"])?.code == 0
         let before = std.sys.Fs.read("x.qdb")?
         let result = provide { NoRename } { quarry(["db", "x.qdb", "insert into t values(1)"])? }
         assert result.code == 1 && result.err.contains("permission denied")
+        provide { FullDisk } {
+            assert quarry(["db", "x.qdb", "insert into t values(1)"])?.code == 1
+            assert quarry(["backup", "x.qdb", "copy.qdb"])?.code == 1
+        }
         assert std.sys.Fs.read("x.qdb")? == before
         assert std.sys.Fs.list(".")?.len() == 2
     }

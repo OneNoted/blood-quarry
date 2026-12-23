@@ -11,7 +11,7 @@ id,month,buyer,stone,area
 1084,2026-05,Canal Kitchens,Pietra Serena,14
 ```
 
-A script saves all of its changes or none. If the last statement fails, the file stays as it was. Without SQL on the command line, `quarry db` reads the script from standard input:
+A script saves all of its changes or none. If the last statement fails, the file stays as it was. `--read-only` refuses a script that would change something. Without SQL on the command line, `quarry db` reads the script from standard input:
 
 ```
 $ quarry db stock.qdb < examples/warehouse.sql
@@ -93,7 +93,9 @@ The checksums cover every 4 KiB. They find damage and cannot repair it, and they
 
 ## Several programs at once
 
-A program that writes locks the empty file `yard.qdb.lock` and the next one waits. Leave that file where it is. Reading takes no lock and always sees a complete file, because a change writes a new file, syncs it and puts it in the place of the old one. Every change therefore writes the whole database.
+A program that writes locks the empty file `yard.qdb.lock` and the next one waits. Leave that file where it is. If `yard.qdb` is a link, the database it points to is locked and changed. Reading takes no lock and always sees a complete file, because a change writes a new file, syncs it and puts it in the place of the old one. Every change therefore writes the whole database.
+
+A program that is killed while it writes leaves the database as it was, and next to it a hidden file such as `.yard.qdb.blood-tmp-1234-5678`. Nothing needs that file.
 
 Power cuts and network file systems have not been tested.
 
